@@ -8,7 +8,9 @@ jobs:
         run: |
           brew install blacktop/tap/ipsw
           URL=$(ipsw download ipsw --device iPhone14,5 --build 19G71 --urls | grep -m1 '^https')
-          ipsw extract --dyld --dyld-arch arm64e --remote "$URL" -o fw
+          curl -L --fail -o fw.ipsw "$URL"
+          ipsw extract --dyld --dyld-arch arm64e fw.ipsw -o fw
+          rm fw.ipsw
       - name: Check class, methods and identifier
         run: |
           DSC=$(find fw -name dyld_shared_cache_arm64e | head -1)
