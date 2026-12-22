@@ -4,6 +4,15 @@
 #include <dlfcn.h>
 #define dlopen(a,b) ((void*)0)        // never load Apple's private frameworks
 #define majorVersion majorVersion*0+15 // let the iOS 15 guard pass
+// The Simulator ships Apple's own BluetoothManager, so the fake needs its own name
+// and the tweak's string lookups must be pointed at it.
+static Class APSTestClass(NSString *n) {
+    if ([n isEqualToString:@"BluetoothManager"]) n = @"APSFakeBluetoothManager";
+    if ([n isEqualToString:@"BCBatteryDeviceController"]) return Nil;
+    return NSClassFromString(n);
+}
+#define NSClassFromString(n) APSTestClass(n)
+#define BluetoothManager APSFakeBluetoothManager
 #include "APSDetailController.m"
 #include "APSDiagnostics.m"
 #include "Tweak.m"                     // Logos output of Tweak.x
@@ -65,6 +74,7 @@ static void Set(NSString *k, BOOL v) { [[[NSUserDefaults alloc] initWithSuiteNam
 
 int main(void) { @autoreleasepool {
     Set(@"enabled",YES); Set(@"insertRow",NO); Set(@"noiseControl",NO);
+    CHECK("fake Bluetooth manager is the one in use", NSClassFromString(@"BluetoothManager")==[BluetoothManager class]);
     unsigned ids[]={0x2002,0x200F,0x2013,0x2019,0x201B,0x200E,0x2014,0x2024,0x2027,0x200A,0x201F};
     for (int i=0;i<11;i++) { gDevices=@[Dev(ids[i],@"Renamed")]; char n[64]; snprintf(n,64,"product 0x%04X is recognised",ids[i]); CHECK(n, APSCurrentDevice()!=nil); }
     gDevices=@[Dev(0x200B,@"Powerbeats Pro"),Dev(1,@"Car Stereo")]; CHECK("unknown devices are ignored", !APSCurrentDevice());
