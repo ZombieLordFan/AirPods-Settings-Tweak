@@ -1,0 +1,12 @@
+import plistlib,re
+def ok(name,cond):
+    print(('PASS ' if cond else 'FAIL ')+name); ok.bad |= not cond
+ok.bad=False
+P='layout/Library/PreferenceLoader/Preferences/AirPodsSettings'
+for f,key,val in [('Row','insertRow',False),('Noise','noiseControl',False),('Diag','diagnostics',True)]:
+    e=plistlib.load(open(P+f+'.plist','rb'))['entry']
+    ok(f'static: {key} defaults to {val}', e['key']==key and e['default'] is val)
+ids={int(x,16) for x in re.findall(r'case (0x20[0-9A-F]{2})',open('APSDetailController.m').read())}
+ok('static: product ID list is the expected 11', ids=={0x2002,0x200F,0x2013,0x2019,0x201B,0x200E,0x2014,0x2024,0x2027,0x200A,0x201F})
+ok('static: injects into Settings only', re.findall(r'"(com\.[^"]+)"',open('AirPodsSettings.plist').read())==['com.apple.Preferences'])
+raise SystemExit(ok.bad)
