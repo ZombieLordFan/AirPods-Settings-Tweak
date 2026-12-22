@@ -1,0 +1,49 @@
+name: Audit deb
+on:
+  workflow_run: { workflows: ["Build deb"], types: [completed] }
+  workflow_dispatch:
+permissions: { contents: read, actions: read }
+env: { GH_TOKEN: "${{ github.token }}" }
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the newest and previous packages
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lintian
+          ids=($(gh run list -w build.yml -s success -L 2 --json databaseId -q '.[].databaseId'))
+          gh run download ${ids[0]} -D new
+          gh run download ${ids[1]} -D old || true
+      - name: Audit
+        run: |
+          set -o pipefail
+          python3 tests/audit.py new/*/*.deb $(ls old/*/*.deb 2>/dev/null) | tee audit-report.txt
+      - name: Lintian (advisory; it is written for Debian, not iOS)
+        if: always()
+        run: lintian new/*/*.deb 2>&1 | tee lintian-report.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: audit-report, path: "*-report.txt" }
+  rebuild:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Find the commit of the newest package
+        run: |
+          read -r ID SHA < <(gh run list -R ${{ github.repository }} -w build.yml -s success -L 1 --json databaseId,headSha -q '.[0]|"\(.databaseId) \(.headSha)"')
+          echo "ID=$ID" >> $GITHUB_ENV; echo "SHA=$SHA" >> $GITHUB_ENV
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.SHA }}", path: src }
+      - uses: actions/checkout@v4
+        with: { path: tools }
+      - name: Rebuild and compare
+        run: |
+          gh run download $ID -R ${{ github.repository }} -D shipped
+          brew install ldid make dpkg
+          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+          git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
+          cp -R /tmp/sdks/iPhoneOS16.5.sdk "$HOME/theos/sdks/"
+          export THEOS="$HOME/theos" PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
+          make -C src clean package FINALPACKAGE=1
+          python3 tools/tests/compare.py shipped/*/*.deb src/packages/*.deb
