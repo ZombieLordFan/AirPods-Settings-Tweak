@@ -5,7 +5,7 @@ INSTALL_TARGET_PROCESSES = Preferences
 
 include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = AirPodsSettings
-AirPodsSettings_FILES = Tweak.x APSDetailController.m
+AirPodsSettings_FILES = Tweak.x APSDetailController.m APSDiagnostics.m
 AirPodsSettings_CFLAGS = -fobjc-arc
 AirPodsSettings_FRAMEWORKS = UIKit
 include $(THEOS_MAKE_PATH)/tweak.mk

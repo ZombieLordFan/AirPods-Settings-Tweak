@@ -27,6 +27,12 @@ static BOOL APSEnabled(void) {
     return v ? [v boolValue] : YES;
 }
 
+static BOOL APSFlag(NSString *key, BOOL fallback) {
+    NSUserDefaults *p = [[NSUserDefaults alloc] initWithSuiteName:@"com.local.airpodssettings"];
+    id v = [p objectForKey:key];
+    return v ? [v boolValue] : fallback;
+}
+
 static UIImage *APSIcon(void) {
     UIImage *symbol = [UIImage systemImageNamed:@"airpodspro"];
     symbol = [symbol imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
@@ -47,7 +53,7 @@ static UIImage *APSIcon(void) {
 - (void)aps_refresh {
     @try {
         PSSpecifier *mine = [self specifierForID:kID];
-        BluetoothDevice *d = APSEnabled() ? APSCurrentDevice() : nil;
+        BluetoothDevice *d = (APSEnabled() && APSFlag(@"insertRow", NO)) ? APSCurrentDevice() : nil;
         if (!d) {
             if (mine) [self removeSpecifier:mine animated:YES];
             return;
@@ -122,6 +128,7 @@ static UIImage *APSIcon(void) {
     // Switched off: install no hooks at all (takes effect when Settings restarts).
     if (!APSEnabled()) return;
     if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 15) return;
+    if (APSFlag(@"diagnostics", YES)) APSDiagStart();
     dlopen("/System/Library/PrivateFrameworks/PreferencesUI.framework/PreferencesUI", RTLD_NOW);
     dlopen("/System/Library/PrivateFrameworks/BluetoothManager.framework/BluetoothManager", RTLD_NOW);
     dlopen("/System/Library/PrivateFrameworks/BatteryCenter.framework/BatteryCenter", RTLD_NOW);
@@ -136,4 +143,5 @@ static UIImage *APSIcon(void) {
         }
     }
     %init;
+    APSHooked = YES;
 }

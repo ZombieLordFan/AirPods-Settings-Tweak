@@ -33,3 +33,6 @@
 @end
 
 BluetoothDevice *APSCurrentDevice(void);
+
+extern BOOL APSHooked;
+void APSDiagStart(void);
