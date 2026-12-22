@@ -22,7 +22,12 @@ jobs:
           dpkg-deb -I packages/*.deb
           dpkg-deb -c packages/*.deb
           dpkg-deb -x packages/*.deb /tmp/x
-          lipo -archs /tmp/x/var/jb/Library/MobileSubstrate/DynamicLibraries/AirPodsSettings.dylib
+          L=/tmp/x/var/jb/Library/MobileSubstrate/DynamicLibraries
+          lipo $L/AirPodsSettings.dylib -verify_arch arm64 arm64e
+          grep -q com.apple.Preferences $L/AirPodsSettings.plist
+          test "$(dpkg-deb -f packages/*.deb Architecture)" = iphoneos-arm64
+          dpkg-deb -e packages/*.deb /tmp/ctl
+          for s in preinst postinst prerm postrm; do test ! -e /tmp/ctl/$s; done
       - uses: actions/upload-artifact@v4
         with:
           name: AirPodsSettings-deb
