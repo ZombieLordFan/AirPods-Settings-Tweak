@@ -8,14 +8,17 @@ static BOOL APSIsAirPods(BluetoothDevice *d) {
         case 0x2002: case 0x200F: case 0x2013: case 0x2019: case 0x201B:
         case 0x200E: case 0x2014: case 0x2024: case 0x2027:
         case 0x200A: case 0x201F: return YES;
-        default: return NO;
+        default: return [d respondsToSelector:@selector(name)] && [d.name containsString:@"AirPods"];
     }
 }
 
 BluetoothDevice *APSCurrentDevice(void) {
     Class cls = NSClassFromString(@"BluetoothManager");
-    for (BluetoothDevice *d in [[cls sharedInstance] connectedDevices])
-        if (APSIsAirPods(d)) return d;
+    if (![cls respondsToSelector:@selector(sharedInstance)]) return nil;
+    BluetoothManager *m = [cls sharedInstance];
+    if (![m respondsToSelector:@selector(connectedDevices)]) return nil;
+    for (BluetoothDevice *d in [m connectedDevices])
+        if ([d respondsToSelector:@selector(address)] && [d respondsToSelector:@selector(name)] && APSIsAirPods(d)) return d;
     return nil;
 }
 
@@ -23,6 +26,7 @@ BluetoothDevice *APSCurrentDevice(void) {
     NSString *_address;
     NSArray<NSArray<NSString *> *> *_rows;
     unsigned _mode;
+    BOOL _canWrite;
     NSTimer *_timer;
 }
 
@@ -32,8 +36,13 @@ BluetoothDevice *APSCurrentDevice(void) {
 }
 
 - (BluetoothDevice *)device {
-    BluetoothDevice *d = APSCurrentDevice();
-    return [d.address isEqualToString:_address] ? d : nil;
+    Class cls = NSClassFromString(@"BluetoothManager");
+    if (![cls respondsToSelector:@selector(sharedInstance)]) return nil;
+    BluetoothManager *m = [cls sharedInstance];
+    if (![m respondsToSelector:@selector(connectedDevices)]) return nil;
+    for (BluetoothDevice *x in [m connectedDevices])
+        if ([x respondsToSelector:@selector(address)] && [x.address isEqualToString:_address]) return x;
+    return nil;
 }
 
 - (void)refresh {
@@ -45,9 +54,11 @@ BluetoothDevice *APSCurrentDevice(void) {
     if (d) {
         BOOL found = NO;
         Class bc = NSClassFromString(@"BCBatteryDeviceController");
-        if ([bc respondsToSelector:@selector(sharedInstance)]) {
+        if (d.name.length && [bc respondsToSelector:@selector(sharedInstance)] &&
+            [bc instancesRespondToSelector:@selector(connectedDevices)]) {
             for (BCBatteryDevice *b in [[bc sharedInstance] connectedDevices]) {
-                if (![b.name containsString:d.name]) continue;
+                if (![b respondsToSelector:@selector(name)] || ![b respondsToSelector:@selector(percentCharge)] ||
+                    ![b respondsToSelector:@selector(isCharging)] || ![b.name containsString:d.name]) continue;
                 NSString *v = [NSString stringWithFormat:@"%ld%%%@", (long)b.percentCharge,
                                b.isCharging ? @" (charging)" : @""];
                 [rows addObject:@[b.name, v]];
@@ -61,9 +72,13 @@ BluetoothDevice *APSCurrentDevice(void) {
         }
         if ([d respondsToSelector:@selector(inEarDetectEnabled)])
             [rows addObject:@[@"Ear Detection", d.inEarDetectEnabled ? @"On" : @"Off"]];
-        [rows addObject:@[@"Reported Product ID", [NSString stringWithFormat:@"0x%04X", d.productId]]];
+        if ([d respondsToSelector:@selector(productId)]) [rows addObject:@[@"Reported Product ID", [NSString stringWithFormat:@"0x%04X", d.productId]]];
         if ([d respondsToSelector:@selector(listeningMode)]) _mode = d.listeningMode;
     }
+    if (_mode >= 1 && _mode <= 4)
+        [rows addObject:@[@"Noise Mode", @[@"Off", @"Noise Cancellation", @"Transparency", @"Adaptive"][_mode - 1]]];
+    NSUserDefaults *p = [[NSUserDefaults alloc] initWithSuiteName:@"com.local.airpodssettings"];
+    _canWrite = [p boolForKey:@"noiseControl"];
     _rows = rows;
     [self.tableView reloadData];
 }
@@ -71,6 +86,7 @@ BluetoothDevice *APSCurrentDevice(void) {
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self refresh];
+    [_timer invalidate];
     __weak typeof(self) weakSelf = self;
     // Only runs while this page is on screen.
     _timer = [NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer *t) {
@@ -85,7 +101,7 @@ BluetoothDevice *APSCurrentDevice(void) {
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv {
-    return (_mode >= 1 && _mode <= 4) ? 2 : 1;
+    return (_canWrite && _mode >= 1 && _mode <= 4) ? 2 : 1;
 }
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {

@@ -13,9 +13,8 @@ static NSString *const kID = @"APS_AIRPODS";
 
 @interface PSUIPrefsListController : UIViewController
 - (PSSpecifier *)specifierForID:(NSString *)identifier;
-- (PSSpecifier *)specifierAtIndex:(long long)index;
+- (PSSpecifier *)specifierAtIndexPath:(NSIndexPath *)ip;
 - (long long)indexOfSpecifier:(PSSpecifier *)s;
-- (long long)indexForIndexPath:(NSIndexPath *)ip;
 - (void)insertSpecifier:(PSSpecifier *)s atIndex:(long long)i animated:(BOOL)a;
 - (void)removeSpecifier:(PSSpecifier *)s animated:(BOOL)a;
 - (void)reloadSpecifier:(PSSpecifier *)s animated:(BOOL)a;
@@ -55,7 +54,7 @@ static UIImage *APSIcon(void) {
         }
         NSString *name = d.name ?: @"AirPods";
         if (mine) {
-            [mine setProperty:d.address forKey:@"apsAddress"];
+            [mine setProperty:d.address ?: @"" forKey:@"apsAddress"];
             if (![mine.name isEqualToString:name]) {
                 mine.name = name;
                 [self reloadSpecifier:mine animated:NO];
@@ -63,12 +62,15 @@ static UIImage *APSIcon(void) {
             return;
         }
         PSSpecifier *airplane = [self specifierForID:@"AIRPLANE_MODE"];
-        if (!airplane) return;
+        if (!airplane) {
+            NSLog(@"[AirPodsSettings] AIRPLANE_MODE row not found");
+            return;
+        }
         // 1 = PSLinkCell
         mine = [NSClassFromString(@"PSSpecifier") preferenceSpecifierNamed:name target:self set:NULL get:NULL detail:Nil cell:1 edit:Nil];
         mine.identifier = kID;
         [mine setProperty:kID forKey:@"id"];
-        [mine setProperty:d.address forKey:@"apsAddress"];
+        [mine setProperty:d.address ?: @"" forKey:@"apsAddress"];
         [mine setProperty:APSIcon() forKey:@"iconImage"];
         [self insertSpecifier:mine atIndex:[self indexOfSpecifier:airplane] animated:YES];
     } @catch (NSException *e) {
@@ -105,7 +107,7 @@ static UIImage *APSIcon(void) {
 }
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
-    PSSpecifier *s = [self specifierAtIndex:[self indexForIndexPath:ip]];
+    PSSpecifier *s = [self specifierAtIndexPath:ip];
     if (![s.identifier isEqualToString:kID]) {
         %orig;
         return;
@@ -117,8 +119,21 @@ static UIImage *APSIcon(void) {
 %end
 
 %ctor {
+    // Switched off: install no hooks at all (takes effect when Settings restarts).
+    if (!APSEnabled()) return;
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 15) return;
     dlopen("/System/Library/PrivateFrameworks/PreferencesUI.framework/PreferencesUI", RTLD_NOW);
     dlopen("/System/Library/PrivateFrameworks/BluetoothManager.framework/BluetoothManager", RTLD_NOW);
     dlopen("/System/Library/PrivateFrameworks/BatteryCenter.framework/BatteryCenter", RTLD_NOW);
+    Class list = NSClassFromString(@"PSUIPrefsListController");
+    SEL needed[] = { @selector(specifierForID:), @selector(specifierAtIndexPath:), @selector(indexOfSpecifier:),
+                     @selector(insertSpecifier:atIndex:animated:), @selector(removeSpecifier:animated:),
+                     @selector(reloadSpecifier:animated:), @selector(tableView:didSelectRowAtIndexPath:) };
+    for (size_t n = 0; n < sizeof(needed) / sizeof(SEL); n++) {
+        if (![list instancesRespondToSelector:needed[n]]) {
+            NSLog(@"[AirPodsSettings] missing %@, not hooking", NSStringFromSelector(needed[n]));
+            return;
+        }
+    }
     %init;
 }
