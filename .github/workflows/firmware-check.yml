@@ -1,0 +1,30 @@
+name: Firmware check (iOS 15.6)
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: macos-latest
+    steps:
+      - name: Get the iOS 15.6 shared cache
+        run: |
+          brew install blacktop/tap/ipsw
+          URL=$(ipsw download ipsw --device iPhone14,5 --build 19G71 --urls | grep -m1 '^https')
+          ipsw extract --dyld --dyld-arch arm64e --remote "$URL" -o fw
+      - name: Check class, methods and identifier
+        run: |
+          DSC=$(find fw -name dyld_shared_cache_arm64e | head -1)
+          ipsw class-dump "$DSC" PreferencesUI --headers -o headers/ui
+          ipsw class-dump "$DSC" Preferences --headers -o headers/prefs
+          ipsw dyld extract "$DSC" PreferencesUI -o lib
+          fail=0
+          check() { if eval "$2" >/dev/null 2>&1; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+          check PSUIPrefsListController "grep -r '@interface PSUIPrefsListController' headers"
+          for m in specifierForID specifierAtIndexPath indexOfSpecifier insertSpecifier removeSpecifier reloadSpecifier didSelectRowAtIndexPath; do
+            check $m "grep -r '$m:' headers"
+          done
+          check AIRPLANE_MODE "grep -ra AIRPLANE_MODE lib"
+          exit $fail
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios156-headers
+          path: headers
