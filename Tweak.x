@@ -52,9 +52,11 @@ static UIImage *APSIcon(void) {
 - (void)aps_refresh {
     @try {
         PSSpecifier *mine = [self specifierForID:kID];
-        BluetoothDevice *d = (APSEnabled() && APSFlag(@"insertRow", NO)) ? APSCurrentDevice() : nil;
+        BluetoothDevice *d = APSEnabled() ? APSCurrentDevice() : nil;
         if (!d) {
+            PSSpecifier *gap = [self specifierForID:@"APS_GAP"];
             if (mine) [self removeSpecifier:mine animated:YES];
+            if (gap) [self removeSpecifier:gap animated:YES];
             return;
         }
         NSString *name = d.name ?: @"AirPods";
@@ -78,6 +80,11 @@ static UIImage *APSIcon(void) {
         [mine setProperty:d.address ?: @"" forKey:@"apsAddress"];
         [mine setProperty:APSIcon() forKey:@"iconImage"];
         [self insertSpecifier:mine atIndex:[self indexOfSpecifier:airplane] animated:YES];
+        // An empty group (cell 0) after the row leaves a gap above Airplane Mode.
+        PSSpecifier *gap = [NSClassFromString(@"PSSpecifier") preferenceSpecifierNamed:nil target:self set:NULL get:NULL detail:Nil cell:0 edit:Nil];
+        gap.identifier = @"APS_GAP";
+        [gap setProperty:@"APS_GAP" forKey:@"id"];
+        [self insertSpecifier:gap atIndex:[self indexOfSpecifier:airplane] animated:YES];
     } @catch (NSException *e) {
         NSLog(@"[AirPodsSettings] %@", e);
     }
@@ -114,10 +121,8 @@ static UIImage *APSIcon(void) {
 %end
 
 %ctor {
-    // Switched off: install no hooks at all (takes effect when Settings restarts).
-    if (!APSEnabled()) return;
     if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 15) return;
-    if (APSFlag(@"diagnostics", YES)) APSDiagStart();
+    if (APSFlag(@"diagnostics", NO)) APSDiagStart();
     dlopen("/System/Library/PrivateFrameworks/PreferencesUI.framework/PreferencesUI", RTLD_NOW);
     dlopen("/System/Library/PrivateFrameworks/BluetoothManager.framework/BluetoothManager", RTLD_NOW);
     dlopen("/System/Library/PrivateFrameworks/BatteryCenter.framework/BatteryCenter", RTLD_NOW);

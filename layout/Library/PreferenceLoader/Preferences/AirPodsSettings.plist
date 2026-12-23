@@ -15,7 +15,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Close and reopen Settings after changing a switch.</string>
+			<string>Shows connected AirPods above Airplane Mode.</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -27,19 +27,15 @@
 			<key>key</key>
 			<string>enabled</string>
 			<key>label</key>
-			<string>Enable Tweak</string>
+			<string>Enable AirPods Settings</string>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.local.airpodssettings</string>
-			<key>key</key>
-			<string>insertRow</string>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Debug Report shows a popup when Settings opens.</string>
 			<key>label</key>
-			<string>Show AirPods Row</string>
+			<string>Experimental</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -51,13 +47,13 @@
 			<key>key</key>
 			<string>noiseControl</string>
 			<key>label</key>
-			<string>Noise Control (experimental)</string>
+			<string>Noise Control</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
-			<true/>
+			<false/>
 			<key>defaults</key>
 			<string>com.local.airpodssettings</string>
 			<key>key</key>

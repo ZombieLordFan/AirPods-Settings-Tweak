@@ -78,7 +78,7 @@ static void Stub(Class c, SEL s, id (^b)(id)) { method_setImplementation(class_g
 static void Set(NSString *k, BOOL v) { [[[NSUserDefaults alloc] initWithSuiteName:@"com.local.airpodssettings"] setBool:v forKey:k]; }
 
 int main(void) { @autoreleasepool {
-    Set(@"enabled",YES); Set(@"insertRow",NO); Set(@"noiseControl",NO);
+    Set(@"enabled",YES); Set(@"noiseControl",NO);
     CHECK("fake Bluetooth manager is the one in use", NSClassFromString(@"BluetoothManager")==[BluetoothManager class]);
     unsigned ids[]={0x2002,0x200F,0x2013,0x2019,0x201B,0x200E,0x2014,0x2024,0x2027,0x200A,0x201F};
     for (int i=0;i<11;i++) { gDevices=@[Dev(ids[i],@"Renamed")]; char n[64]; snprintf(n,64,"product 0x%04X is recognised",ids[i]); CHECK(n, APSCurrentDevice()!=nil); }
@@ -89,15 +89,16 @@ int main(void) { @autoreleasepool {
     PSUIPrefsListController *l=[PSUIPrefsListController new];
     l->specs=[@[Spec(@"APPLE_ACCOUNT"),Spec(@"AIRPLANE_MODE"),Spec(@"WIFI")] mutableCopy];
     gDevices=@[Dev(0x2027,@"Test AirPods Pro 3")];
-    [l aps_refresh]; CHECK("report-only mode inserts no row", l->specs.count==3);
-    Set(@"insertRow",YES); [l aps_refresh]; [l aps_refresh];
-    CHECK("one row, directly above Airplane Mode", l->specs.count==4 && [[l->specs[1] identifier] isEqualToString:@"APS_AIRPODS"]);
+    Set(@"enabled",NO); [l aps_refresh]; CHECK("switched off: no row", l->specs.count==3);
+    Set(@"enabled",YES); [l aps_refresh]; [l aps_refresh];
+    CHECK("one row and one gap above Airplane Mode", l->specs.count==5 && [[l->specs[1] identifier] isEqualToString:@"APS_AIRPODS"]
+          && [[l->specs[2] identifier] isEqualToString:@"APS_GAP"] && [[l->specs[3] identifier] isEqualToString:@"AIRPLANE_MODE"]);
     CHECK("row shows device name and icon", [[l->specs[1] name] isEqualToString:@"Test AirPods Pro 3"] && [l->specs[1] propertyForKey:@"iconImage"]);
     CHECK("row asks Settings to open our page", [l->specs[1] propertyForKey:@"detail"]==APSDetailController.class);
     APSDetailController *page=[APSDetailController new]; [page setSpecifier:l->specs[1]]; [page refresh];
     CHECK("page reads the device from its row", [page.title isEqualToString:@"Test AirPods Pro 3"]);
     gDevices=@[]; [l aps_refresh]; CHECK("disconnect removes the row", l->specs.count==3);
-    gDevices=@[Dev(0x2027,@"Test AirPods Pro 3")]; [l aps_refresh]; CHECK("reconnect restores it", l->specs.count==4);
+    gDevices=@[Dev(0x2027,@"Test AirPods Pro 3")]; [l aps_refresh]; CHECK("reconnect restores it", l->specs.count==5);
     Set(@"enabled",NO); [l aps_refresh]; CHECK("master switch removes the row", l->specs.count==3); Set(@"enabled",YES);
     [l->specs removeObjectAtIndex:1]; [l aps_refresh]; CHECK("missing AIRPLANE_MODE: no row, no crash", l->specs.count==2);
 
