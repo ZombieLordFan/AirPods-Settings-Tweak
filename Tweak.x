@@ -7,6 +7,7 @@ static NSString *const kID = @"APS_AIRPODS";
 + (instancetype)preferenceSpecifierNamed:(NSString *)n target:(id)t set:(SEL)s get:(SEL)g detail:(Class)d cell:(long long)c edit:(Class)e;
 @property (nonatomic, retain) NSString *identifier;
 @property (nonatomic, retain) NSString *name;
+@property (nonatomic, retain) id userInfo;
 - (void)setProperty:(id)value forKey:(NSString *)key;
 - (id)propertyForKey:(NSString *)key;
 @end
@@ -30,6 +31,25 @@ static BOOL APSFlag(NSString *key, BOOL fallback) {
     NSUserDefaults *p = [[NSUserDefaults alloc] initWithSuiteName:@"com.local.airpodssettings"];
     id v = [p objectForKey:key];
     return v ? [v boolValue] : fallback;
+}
+
+@interface NSObject (APSApple)
++ (id)deviceWithDevice:(id)device; // BTSDeviceClassic
+@end
+
+// Experimental: open Apple's own AirPods page. It reads the device from
+// specifier.userInfo[@"bt-device"] (seen in the iOS 15.6 code). Returns NO if unavailable.
+static BOOL APSUseApplePage(PSSpecifier *row, BluetoothDevice *d) {
+    if (!APSFlag(@"applePage", NO)) return NO;
+    [[NSBundle bundleWithPath:@"/System/Library/PreferenceBundles/BluetoothSettings.bundle"] load];
+    Class wrapper = NSClassFromString(@"BTSDeviceClassic");
+    Class page = NSClassFromString(@"BTSDeviceConfigController");
+    if (!page || ![wrapper respondsToSelector:@selector(deviceWithDevice:)] ||
+        ![row respondsToSelector:@selector(setUserInfo:)]) return NO;
+    id device = [wrapper deviceWithDevice:d];
+    if (!device) return NO;
+    row.userInfo = @{@"bt-device": device};
+    return YES;
 }
 
 static UIImage *APSIcon(void) {
@@ -75,6 +95,11 @@ static UIImage *APSIcon(void) {
         }
         // 1 = PSLinkCell
         mine = [NSClassFromString(@"PSSpecifier") preferenceSpecifierNamed:name target:self set:NULL get:NULL detail:APSDetailController.class cell:1 edit:Nil];
+        if (APSUseApplePage(mine, d)) {
+            mine = [NSClassFromString(@"PSSpecifier") preferenceSpecifierNamed:name target:self set:NULL get:NULL
+                                                                        detail:NSClassFromString(@"BTSDeviceConfigController") cell:1 edit:Nil];
+            APSUseApplePage(mine, d);
+        }
         mine.identifier = kID;
         [mine setProperty:kID forKey:@"id"];
         [mine setProperty:d.address ?: @"" forKey:@"apsAddress"];

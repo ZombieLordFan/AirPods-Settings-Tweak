@@ -9,6 +9,8 @@
 static Class APSTestClass(NSString *n) {
     if ([n isEqualToString:@"BluetoothManager"]) n = @"APSFakeBluetoothManager";
     if ([n isEqualToString:@"BCBatteryDeviceController"]) return Nil;
+    if ([n isEqualToString:@"BTSDeviceClassic"]) n = @"APSFakeClassic";
+    if ([n isEqualToString:@"BTSDeviceConfigController"]) n = @"APSFakeConfig";
     return NSClassFromString(n);
 }
 #define NSClassFromString(n) APSTestClass(n)
@@ -46,6 +48,12 @@ static BluetoothDevice *Dev(unsigned pid, NSString *n) { BluetoothDevice *d=[Blu
 - (id)specifier { return _spec; }
 - (void)setSpecifier:(id)s { _spec=s; }
 @end
+@interface APSFakeClassic : NSObject @end
+@implementation APSFakeClassic
++ (id)deviceWithDevice:(id)d { return d; }
+@end
+@interface APSFakeConfig : UIViewController @end
+@implementation APSFakeConfig @end
 static PSSpecifier *Spec(NSString *i) { PSSpecifier *s=[PSSpecifier new]; s.identifier=i; return s; }
 
 @implementation PSUIPrefsListController { @public NSMutableArray *specs; UIViewController *shown; }
@@ -78,7 +86,7 @@ static void Stub(Class c, SEL s, id (^b)(id)) { method_setImplementation(class_g
 static void Set(NSString *k, BOOL v) { [[[NSUserDefaults alloc] initWithSuiteName:@"com.local.airpodssettings"] setBool:v forKey:k]; }
 
 int main(void) { @autoreleasepool {
-    Set(@"enabled",YES); Set(@"noiseControl",NO);
+    Set(@"enabled",YES); Set(@"noiseControl",NO); Set(@"applePage",NO);
     CHECK("fake Bluetooth manager is the one in use", NSClassFromString(@"BluetoothManager")==[BluetoothManager class]);
     unsigned ids[]={0x2002,0x200F,0x2013,0x2019,0x201B,0x200E,0x2014,0x2024,0x2027,0x200A,0x201F};
     for (int i=0;i<11;i++) { gDevices=@[Dev(ids[i],@"Renamed")]; char n[64]; snprintf(n,64,"product 0x%04X is recognised",ids[i]); CHECK(n, APSCurrentDevice()!=nil); }
@@ -97,6 +105,11 @@ int main(void) { @autoreleasepool {
     CHECK("row asks Settings to open our page", [l->specs[1] propertyForKey:@"detail"]==APSDetailController.class);
     APSDetailController *page=[APSDetailController new]; [page setSpecifier:l->specs[1]]; [page refresh];
     CHECK("page reads the device from its row", [page.title isEqualToString:@"Test AirPods Pro 3"]);
+    Set(@"applePage",YES); gDevices=@[]; [l aps_refresh]; gDevices=@[Dev(0x2027,@"Test AirPods Pro 3")]; [l aps_refresh];
+    PSSpecifier *apple=[l specifierForID:@"APS_AIRPODS"];
+    CHECK("Apple page option: row carries bt-device", [apple propertyForKey:@"detail"]==APSFakeConfig.class && apple.userInfo[@"bt-device"]==gDevices[0]);
+    Set(@"applePage",NO); gDevices=@[]; [l aps_refresh]; gDevices=@[Dev(0x2027,@"Test AirPods Pro 3")]; [l aps_refresh];
+    CHECK("option off: our own page again", [[l specifierForID:@"APS_AIRPODS"] propertyForKey:@"detail"]==APSDetailController.class);
     gDevices=@[]; [l aps_refresh]; CHECK("disconnect removes the row", l->specs.count==3);
     gDevices=@[Dev(0x2027,@"Test AirPods Pro 3")]; [l aps_refresh]; CHECK("reconnect restores it", l->specs.count==5);
     Set(@"enabled",NO); [l aps_refresh]; CHECK("master switch removes the row", l->specs.count==3); Set(@"enabled",YES);
