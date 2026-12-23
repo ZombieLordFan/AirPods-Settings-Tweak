@@ -123,6 +123,14 @@ static UIImage *APSIcon(void) {
     }
 }
 
+// Apple's AirPods page asks its parent for this (crash log 2026-12-23:
+// -[BTSDeviceConfigController specifiers] called it on this controller).
+// It only compares the answer with a row of the Bluetooth list, so nil is correct here.
+%new
+- (id)currentSpecifier {
+    return nil;
+}
+
 %new
 - (void)aps_changed:(NSNotification *)note {
     for (NSNumber *delay in @[@0.3, @1.0, @2.0, @4.0, @8.0])
