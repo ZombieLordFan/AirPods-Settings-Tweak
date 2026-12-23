@@ -1,1 +1,25 @@
-
+name: Disassemble AirPods page (iOS 15.6)
+on: workflow_dispatch
+jobs:
+  disasm:
+    runs-on: macos-latest
+    steps:
+      - run: |
+          brew install blacktop/tap/ipsw
+          URL=$(ipsw download ipsw --device iPhone14,5 --build 19G71 --urls | grep -m1 '^https')
+          curl -L --fail -o fw.ipsw "$URL"
+          ipsw extract --dyld --dyld-arch arm64e fw.ipsw -o fw && rm fw.ipsw
+          DSC=$(find fw -name dyld_shared_cache_arm64e | head -1)
+          IMG=/System/Library/PreferenceBundles/BluetoothSettings.bundle/BluetoothSettings
+          mkdir out
+          for s in "-[BTSDeviceConfigController init]" "-[BTSDeviceConfigController viewDidLoad]" \
+                   "-[BTSDeviceConfigController specifiers]" \
+                   "-[BTSDevicesController tableView:accessoryButtonTappedForRowWithIndexPath:]" \
+                   "-[BTSDevicesController _addDeviceSpecifier:withDevice:]"; do
+            f=$(echo "$s" | tr -cd 'A-Za-z_')
+            ipsw dyld disass "$DSC" --image "$IMG" --symbol "$s" > "out/$f.txt" 2>&1 || echo "failed: $s"
+          done
+          wc -l out/*
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: airpods-page-code, path: out }
