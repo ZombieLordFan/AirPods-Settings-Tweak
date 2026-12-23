@@ -94,6 +94,7 @@ int main(void) { @autoreleasepool {
     gDevices=@[Dev(0x200B,@"Powerbeats Pro"),Dev(1,@"Car Stereo")]; CHECK("unknown devices are ignored", !APSCurrentDevice());
     gDevices=@[Dev(1,@"Fake AirPods")]; CHECK("known behaviour: any name containing AirPods matches", APSCurrentDevice()!=nil);
     CHECK("tweak hooks installed on fake Settings class", APSHooked);
+    CHECK("main list answers currentSpecifier (Apple page crash)", [PSUIPrefsListController instancesRespondToSelector:NSSelectorFromString(@"currentSpecifier")]);
 
     PSUIPrefsListController *l=[PSUIPrefsListController new];
     l->specs=[@[Spec(@"APPLE_ACCOUNT"),Spec(@"AIRPLANE_MODE"),Spec(@"WIFI")] mutableCopy];
