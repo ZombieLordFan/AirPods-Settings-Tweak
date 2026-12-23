@@ -9,7 +9,7 @@ static void APSFind(UIViewController *vc, Class cls, UIViewController **out) {
 }
 
 static void APSReport(void) {
-    NSMutableString *r = [NSMutableString stringWithFormat:@"AirPodsSettings 0.2.0 loaded\niOS %@\nHooks installed: %d\n",
+    NSMutableString *r = [NSMutableString stringWithFormat:@"AirPodsSettings 0.4.1 loaded\niOS %@\nHooks installed: %d\n",
                           UIDevice.currentDevice.systemVersion, APSHooked];
     UIViewController *top = nil, *list = nil;
     Class cls = NSClassFromString(@"PSUIPrefsListController");
@@ -42,6 +42,22 @@ static void APSReport(void) {
         for (BluetoothDevice *d in devices) {
             if (![d respondsToSelector:@selector(productId)] || ![d respondsToSelector:@selector(name)]) continue;
             [r appendFormat:@"- %@, product 0x%04X\n", d.name, d.productId];
+        }
+        for (BluetoothDevice *d in devices)
+            if ([d respondsToSelector:@selector(batteryLevel)])
+                [r appendFormat:@"Bluetooth battery value: %d\n", d.batteryLevel];
+        // Battery service, as far as Settings can see it
+        Class bc = NSClassFromString(@"BCBatteryDeviceController");
+        BOOL shared = [bc respondsToSelector:@selector(sharedInstance)];
+        [r appendFormat:@"Battery class: %d, shared: %d\n", bc != nil, shared];
+        if (shared) {
+            BCBatteryDeviceController *c = [bc sharedInstance];
+            BOOL lists = [c respondsToSelector:@selector(connectedDevices)];
+            NSArray *entries = lists ? [c connectedDevices] : nil;
+            [r appendFormat:@"Battery list: %d, entries: %lu\n", lists, (unsigned long)entries.count];
+            for (BCBatteryDevice *b in entries)
+                if ([b respondsToSelector:@selector(name)] && [b respondsToSelector:@selector(percentCharge)])
+                    [r appendFormat:@"  %@: %ld%%\n", b.name, (long)b.percentCharge];
         }
         BluetoothDevice *match = APSCurrentDevice();
         [r appendFormat:@"Matched as AirPods: %@\n", match ? @"YES" : @"NO"];

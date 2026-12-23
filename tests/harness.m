@@ -13,6 +13,7 @@ static Class APSTestClass(NSString *n) {
 }
 #define NSClassFromString(n) APSTestClass(n)
 #define BluetoothManager APSFakeBluetoothManager
+#define PSViewController APSFakeViewController
 #include "APSDetailController.m"
 #include "APSDiagnostics.m"
 #include "Tweak.m"                     // Logos output of Tweak.x
@@ -37,9 +38,13 @@ static BluetoothDevice *Dev(unsigned pid, NSString *n) { BluetoothDevice *d=[Blu
 
 @implementation PSSpecifier { NSMutableDictionary *_p; }
 @synthesize identifier=_identifier, name=_name;
-+ (instancetype)preferenceSpecifierNamed:(NSString *)n target:(id)t set:(SEL)s get:(SEL)g detail:(Class)d cell:(long long)c edit:(Class)e { PSSpecifier *x=[self new]; x.name=n; return x; }
++ (instancetype)preferenceSpecifierNamed:(NSString *)n target:(id)t set:(SEL)s get:(SEL)g detail:(Class)d cell:(long long)c edit:(Class)e { PSSpecifier *x=[self new]; x.name=n; [x setProperty:d forKey:@"detail"]; return x; }
 - (void)setProperty:(id)v forKey:(NSString *)k { if (!_p) _p=[NSMutableDictionary new]; _p[k]=v; }
 - (id)propertyForKey:(NSString *)k { return _p[k]; }
+@end
+@implementation PSViewController { id _spec; }
+- (id)specifier { return _spec; }
+- (void)setSpecifier:(id)s { _spec=s; }
 @end
 static PSSpecifier *Spec(NSString *i) { PSSpecifier *s=[PSSpecifier new]; s.identifier=i; return s; }
 
@@ -88,9 +93,9 @@ int main(void) { @autoreleasepool {
     Set(@"insertRow",YES); [l aps_refresh]; [l aps_refresh];
     CHECK("one row, directly above Airplane Mode", l->specs.count==4 && [[l->specs[1] identifier] isEqualToString:@"APS_AIRPODS"]);
     CHECK("row shows device name and icon", [[l->specs[1] name] isEqualToString:@"Test AirPods Pro 3"] && [l->specs[1] propertyForKey:@"iconImage"]);
-    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:l];
-    [l tableView:nil didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:0]];
-    CHECK("tapping the row pushes the detail page", [nav.viewControllers.lastObject isKindOfClass:APSDetailController.class]);
+    CHECK("row asks Settings to open our page", [l->specs[1] propertyForKey:@"detail"]==APSDetailController.class);
+    APSDetailController *page=[APSDetailController new]; [page setSpecifier:l->specs[1]]; [page refresh];
+    CHECK("page reads the device from its row", [page.title isEqualToString:@"Test AirPods Pro 3"]);
     gDevices=@[]; [l aps_refresh]; CHECK("disconnect removes the row", l->specs.count==3);
     gDevices=@[Dev(0x2027,@"Test AirPods Pro 3")]; [l aps_refresh]; CHECK("reconnect restores it", l->specs.count==4);
     Set(@"enabled",NO); [l aps_refresh]; CHECK("master switch removes the row", l->specs.count==3); Set(@"enabled",YES);

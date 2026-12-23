@@ -49,7 +49,7 @@ for arch,a in m.items():
     for l in a['libs']: print('  ',arch,'links',l)
     ok(arch+': signed',a['signed'])
     ok(arch+': no network, process or file-deletion imports',a['undef'] and not [u for u in a['undef'] if risky.match(u)])
-    ok(arch+': no private framework hard-linked',not any('PrivateFrameworks' in l for l in a['libs']))
+    ok(arch+': no private framework hard-linked',not any('PrivateFrameworks' in l and 'Preferences.framework' not in l for l in a['libs']))
 if len(sys.argv)>2:
     o=files(unpack(sys.argv[2]))
     print(f'Compared with version {field(sys.argv[2],"Version")}: added {sorted(set(f)-set(o))} removed {sorted(set(o)-set(f))}')

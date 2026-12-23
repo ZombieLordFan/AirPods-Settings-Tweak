@@ -27,12 +27,32 @@ BluetoothDevice *APSCurrentDevice(void) {
     NSArray<NSArray<NSString *> *> *_rows;
     unsigned _mode;
     BOOL _canWrite;
+    UITableView *_tableView;
     NSTimer *_timer;
 }
 
 - (instancetype)initWithAddress:(NSString *)address {
-    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) _address = [address copy];
+    if ((self = [super init])) _address = [address copy];
     return self;
+}
+
+// Settings creates the page itself and hands it the row that was tapped.
+- (void)setSpecifier:(id)specifier {
+    [super setSpecifier:specifier];
+    _address = [[(id<APSProperties>)specifier propertyForKey:@"apsAddress"] copy];
+}
+
+- (UITableView *)tableView {
+    if (!_tableView) {
+        _tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+        _tableView.dataSource = self;
+        _tableView.delegate = self;
+    }
+    return _tableView;
+}
+
+- (void)loadView {
+    self.view = self.tableView;
 }
 
 - (BluetoothDevice *)device {
@@ -125,25 +145,51 @@ BluetoothDevice *APSCurrentDevice(void) {
         cell.detailTextLabel.text = _rows[ip.row][1];
         return cell;
     }
-    UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"Off", @"Noise Cancel", @"Transparency"]];
-    seg.selectedSegmentIndex = _mode <= 3 ? (NSInteger)_mode - 1 : UISegmentedControlNoSegment;
-    [seg addTarget:self action:@selector(modeChanged:) forControlEvents:UIControlEventValueChanged];
-    seg.translatesAutoresizingMaskIntoConstraints = NO;
-    [cell.contentView addSubview:seg];
+    NSArray *names = @[@"Off", @"Noise Cancellation", @"Transparency"];
+    NSArray *symbols = @[@"person.fill", @"person.crop.circle.fill", @"person.wave.2.fill"];
+    UIStackView *row = [[UIStackView alloc] init];
+    row.distribution = UIStackViewDistributionFillEqually;
+    row.alignment = UIStackViewAlignmentTop;
+    for (NSUInteger i = 0; i < names.count; i++) {
+        BOOL on = _mode == i + 1;
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        button.tag = (NSInteger)i + 1;
+        button.accessibilityLabel = names[i];
+        button.accessibilityTraits = UIAccessibilityTraitButton | (on ? UIAccessibilityTraitSelected : 0);
+        button.backgroundColor = on ? UIColor.systemBlueColor : UIColor.tertiarySystemFillColor;
+        button.tintColor = on ? UIColor.whiteColor : UIColor.labelColor;
+        button.layer.cornerRadius = 28;
+        [button setImage:[UIImage systemImageNamed:symbols[i]] forState:UIControlStateNormal];
+        [button addTarget:self action:@selector(modeTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [button.widthAnchor constraintEqualToConstant:56].active = YES;
+        [button.heightAnchor constraintEqualToConstant:56].active = YES;
+        UILabel *label = [[UILabel alloc] init];
+        label.text = names[i];
+        label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+        label.textAlignment = NSTextAlignmentCenter;
+        label.numberOfLines = 2;
+        UIStackView *column = [[UIStackView alloc] initWithArrangedSubviews:@[button, label]];
+        column.axis = UILayoutConstraintAxisVertical;
+        column.alignment = UIStackViewAlignmentCenter;
+        column.spacing = 6;
+        [row addArrangedSubview:column];
+    }
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [cell.contentView addSubview:row];
     UILayoutGuide *g = cell.contentView.layoutMarginsGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [seg.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
-        [seg.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
-        [seg.topAnchor constraintEqualToAnchor:g.topAnchor],
-        [seg.bottomAnchor constraintEqualToAnchor:g.bottomAnchor]]];
+        [row.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
+        [row.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
+        [row.topAnchor constraintEqualToAnchor:g.topAnchor],
+        [row.bottomAnchor constraintEqualToAnchor:g.bottomAnchor]]];
     return cell;
 }
 
-- (void)modeChanged:(UISegmentedControl *)seg {
+- (void)modeTapped:(UIButton *)button {
     BluetoothDevice *d = [self device];
     if ([d respondsToSelector:@selector(setListeningMode:)])
-        [d setListeningMode:(unsigned)seg.selectedSegmentIndex + 1];
-    // Re-read so the control never claims a change that did not happen.
+        [d setListeningMode:(unsigned)button.tag];
+    // Re-read so the buttons never claim a change that did not happen.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self refresh]; });
 }
 @end

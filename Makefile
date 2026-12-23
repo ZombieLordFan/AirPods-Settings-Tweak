@@ -8,4 +8,5 @@ TWEAK_NAME = AirPodsSettings
 AirPodsSettings_FILES = Tweak.x APSDetailController.m APSDiagnostics.m
 AirPodsSettings_CFLAGS = -fobjc-arc
 AirPodsSettings_FRAMEWORKS = UIKit
+AirPodsSettings_PRIVATE_FRAMEWORKS = Preferences
 include $(THEOS_MAKE_PATH)/tweak.mk

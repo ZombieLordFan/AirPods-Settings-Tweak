@@ -1,6 +1,6 @@
 Package: com.local.airpodssettings
 Name: AirPodsSettings
-Version: 0.2.0
+Version: 0.4.1
 Architecture: iphoneos-arm64
 Description: Shows connected AirPods above Airplane Mode in Settings (experimental).
 Maintainer: local

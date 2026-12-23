@@ -28,7 +28,17 @@
 - (NSArray *)connectedDevices;
 @end
 
-@interface APSDetailController : UITableViewController
+// Base class of real Settings pages (Preferences.framework).
+@interface PSViewController : UIViewController
+- (id)specifier;
+- (void)setSpecifier:(id)specifier;
+@end
+@protocol APSProperties
+- (id)propertyForKey:(NSString *)key;
+@end
+
+@interface APSDetailController : PSViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, readonly) UITableView *tableView;
 - (instancetype)initWithAddress:(NSString *)address;
 @end
 

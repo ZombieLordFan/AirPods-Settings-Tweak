@@ -13,7 +13,6 @@ static NSString *const kID = @"APS_AIRPODS";
 
 @interface PSUIPrefsListController : UIViewController
 - (PSSpecifier *)specifierForID:(NSString *)identifier;
-- (PSSpecifier *)specifierAtIndexPath:(NSIndexPath *)ip;
 - (long long)indexOfSpecifier:(PSSpecifier *)s;
 - (void)insertSpecifier:(PSSpecifier *)s atIndex:(long long)i animated:(BOOL)a;
 - (void)removeSpecifier:(PSSpecifier *)s animated:(BOOL)a;
@@ -73,7 +72,7 @@ static UIImage *APSIcon(void) {
             return;
         }
         // 1 = PSLinkCell
-        mine = [NSClassFromString(@"PSSpecifier") preferenceSpecifierNamed:name target:self set:NULL get:NULL detail:Nil cell:1 edit:Nil];
+        mine = [NSClassFromString(@"PSSpecifier") preferenceSpecifierNamed:name target:self set:NULL get:NULL detail:APSDetailController.class cell:1 edit:Nil];
         mine.identifier = kID;
         [mine setProperty:kID forKey:@"id"];
         [mine setProperty:d.address ?: @"" forKey:@"apsAddress"];
@@ -86,7 +85,7 @@ static UIImage *APSIcon(void) {
 
 %new
 - (void)aps_changed:(NSNotification *)note {
-    for (NSNumber *delay in @[@0.3, @2.0])
+    for (NSNumber *delay in @[@0.3, @1.0, @2.0, @4.0, @8.0])
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{ [self aps_refresh]; });
 }
@@ -112,16 +111,6 @@ static UIImage *APSIcon(void) {
     [self aps_refresh];
 }
 
-- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
-    PSSpecifier *s = [self specifierAtIndexPath:ip];
-    if (![s.identifier isEqualToString:kID]) {
-        %orig;
-        return;
-    }
-    [tv deselectRowAtIndexPath:ip animated:YES];
-    APSDetailController *vc = [[APSDetailController alloc] initWithAddress:[s propertyForKey:@"apsAddress"]];
-    [self.navigationController pushViewController:vc animated:YES];
-}
 %end
 
 %ctor {
@@ -133,9 +122,9 @@ static UIImage *APSIcon(void) {
     dlopen("/System/Library/PrivateFrameworks/BluetoothManager.framework/BluetoothManager", RTLD_NOW);
     dlopen("/System/Library/PrivateFrameworks/BatteryCenter.framework/BatteryCenter", RTLD_NOW);
     Class list = NSClassFromString(@"PSUIPrefsListController");
-    SEL needed[] = { @selector(specifierForID:), @selector(specifierAtIndexPath:), @selector(indexOfSpecifier:),
+    SEL needed[] = { @selector(specifierForID:), @selector(indexOfSpecifier:),
                      @selector(insertSpecifier:atIndex:animated:), @selector(removeSpecifier:animated:),
-                     @selector(reloadSpecifier:animated:), @selector(tableView:didSelectRowAtIndexPath:) };
+                     @selector(reloadSpecifier:animated:) };
     for (size_t n = 0; n < sizeof(needed) / sizeof(SEL); n++) {
         if (![list instancesRespondToSelector:needed[n]]) {
             NSLog(@"[AirPodsSettings] missing %@, not hooking", NSStringFromSelector(needed[n]));
