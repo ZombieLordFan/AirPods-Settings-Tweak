@@ -1,0 +1,20 @@
+name: Inspect Bluetooth page (iOS 15.6)
+on: workflow_dispatch
+jobs:
+  inspect:
+    runs-on: macos-latest
+    steps:
+      - name: Dump headers of Apple's Bluetooth and headphone settings code
+        run: |
+          brew install blacktop/tap/ipsw
+          URL=$(ipsw download ipsw --device iPhone14,5 --build 19G71 --urls | grep -m1 '^https')
+          curl -L --fail -o fw.ipsw "$URL"
+          ipsw extract --dyld --dyld-arch arm64e fw.ipsw -o fw && rm fw.ipsw
+          DSC=$(find fw -name dyld_shared_cache_arm64e | head -1)
+          mkdir headers
+          ipsw dyld info --dylibs "$DSC" | grep -oE '/System/[^ ]*(Bluetooth|Headphone)[^ ]*' | sort -u | tee headers/images.txt
+          for img in $(cat headers/images.txt); do
+            ipsw class-dump "$DSC" "$img" --headers -o "headers/$(basename "$img")" || echo "skip $img"
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: bluetooth-headers, path: headers }
