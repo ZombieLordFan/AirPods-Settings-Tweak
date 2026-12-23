@@ -27,6 +27,7 @@ BluetoothDevice *APSCurrentDevice(void) {
     NSArray<NSArray<NSString *> *> *_rows;
     unsigned _mode;
     BOOL _canWrite;
+    NSString *_lastSwitch;
     UITableView *_tableView;
     NSTimer *_timer;
 }
@@ -134,7 +135,7 @@ BluetoothDevice *APSCurrentDevice(void) {
 
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return _mode == 4 ? @"Current mode: Adaptive." : @"The selection shows the mode the system reports.";
+    return _lastSwitch ?: (_mode == 4 ? @"Current mode: Adaptive." : @"The selection shows the mode the system reports.");
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
@@ -187,9 +188,29 @@ BluetoothDevice *APSCurrentDevice(void) {
 
 - (void)modeTapped:(UIButton *)button {
     BluetoothDevice *d = [self device];
-    if ([d respondsToSelector:@selector(setListeningMode:)])
-        [d setListeningMode:(unsigned)button.tag];
-    // Re-read so the buttons never claim a change that did not happen.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self refresh]; });
+    if (![d respondsToSelector:@selector(setListeningMode:)]) return;
+    UIView *row = button.superview.superview;
+    row.userInteractionEnabled = NO;
+    button.alpha = 0.5; // pending: blue only moves once the system confirms
+    CFTimeInterval start = CACurrentMediaTime();
+    BOOL accepted = [d setListeningMode:(unsigned)button.tag];
+    NSLog(@"[AirPodsSettings] mode %ld sent, accepted %d, call took %.0f ms",
+          (long)button.tag, accepted, (CACurrentMediaTime() - start) * 1000);
+    [self waitForMode:(unsigned)button.tag since:start];
+}
+
+- (void)waitForMode:(unsigned)mode since:(CFTimeInterval)start {
+    CFTimeInterval waited = CACurrentMediaTime() - start;
+    BOOL done = [self device].listeningMode == mode;
+    if (done || waited > 4) {
+        _lastSwitch = done ? [NSString stringWithFormat:@"Last switch confirmed in %.1f s.", waited]
+                           : @"The last switch was not confirmed.";
+        NSLog(@"[AirPodsSettings] %@", _lastSwitch);
+        [self refresh];
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10), dispatch_get_main_queue(), ^{
+        [self waitForMode:mode since:start];
+    });
 }
 @end

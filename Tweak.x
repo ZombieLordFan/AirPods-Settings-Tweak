@@ -19,6 +19,7 @@ static NSString *const kID = @"APS_AIRPODS";
 - (void)removeSpecifier:(PSSpecifier *)s animated:(BOOL)a;
 - (void)reloadSpecifier:(PSSpecifier *)s animated:(BOOL)a;
 - (void)aps_refresh;
+- (void)removeContiguousSpecifiers:(NSArray *)s animated:(BOOL)a;
 @end
 
 static BOOL APSEnabled(void) {
@@ -75,8 +76,15 @@ static UIImage *APSIcon(void) {
         BluetoothDevice *d = APSEnabled() ? APSCurrentDevice() : nil;
         if (!d) {
             PSSpecifier *gap = [self specifierForID:@"APS_GAP"];
-            if (mine) [self removeSpecifier:mine animated:YES];
-            if (gap) [self removeSpecifier:gap animated:YES];
+            NSMutableArray *old = [NSMutableArray array];
+            if (mine) [old addObject:mine];
+            if (gap) [old addObject:gap];
+            if (!old.count) return;
+            NSLog(@"[AirPodsSettings] removing %lu row(s)", (unsigned long)old.count);
+            if ([self respondsToSelector:@selector(removeContiguousSpecifiers:animated:)])
+                [self removeContiguousSpecifiers:old animated:NO];
+            else
+                for (PSSpecifier *s in old) [self removeSpecifier:s animated:NO];
             return;
         }
         NSString *name = d.name ?: @"AirPods";

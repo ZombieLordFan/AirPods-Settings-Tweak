@@ -1,6 +1,8 @@
 #import <UIKit/UIKit.h>
 
+typedef struct { unsigned char b[5]; } APSBattery;
 @interface BluetoothDevice : NSObject
+- (BOOL)batteryStatus:(APSBattery *)status;
 - (NSString *)name;
 - (NSString *)address;
 - (BOOL)connected;

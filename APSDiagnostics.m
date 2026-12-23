@@ -9,7 +9,7 @@ static void APSFind(UIViewController *vc, Class cls, UIViewController **out) {
 }
 
 static void APSReport(void) {
-    NSMutableString *r = [NSMutableString stringWithFormat:@"AirPodsSettings 0.6.0 loaded\niOS %@\nHooks installed: %d\n",
+    NSMutableString *r = [NSMutableString stringWithFormat:@"AirPodsSettings 0.7.0 loaded\niOS %@\nHooks installed: %d\n",
                           UIDevice.currentDevice.systemVersion, APSHooked];
     UIViewController *top = nil, *list = nil;
     Class cls = NSClassFromString(@"PSUIPrefsListController");
@@ -46,6 +46,13 @@ static void APSReport(void) {
         for (BluetoothDevice *d in devices)
             if ([d respondsToSelector:@selector(batteryLevel)])
                 [r appendFormat:@"Bluetooth battery value: %d\n", d.batteryLevel];
+        for (BluetoothDevice *d in devices) {
+            if (![d respondsToSelector:@selector(batteryStatus:)]) continue;
+            APSBattery raw = {{0}};
+            BOOL ok = [d batteryStatus:&raw];
+            [r appendFormat:@"Raw battery: ok %d, bytes %d %d %d %d %d\n", ok,
+                            raw.b[0], raw.b[1], raw.b[2], raw.b[3], raw.b[4]];
+        }
         // Battery service, as far as Settings can see it
         Class bc = NSClassFromString(@"BCBatteryDeviceController");
         BOOL shared = [bc respondsToSelector:@selector(sharedInstance)];
