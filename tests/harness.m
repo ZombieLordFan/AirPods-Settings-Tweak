@@ -64,6 +64,7 @@ static PSSpecifier *Spec(NSString *i) { PSSpecifier *s=[PSSpecifier new]; s.iden
 - (void)insertSpecifier:(PSSpecifier *)s atIndex:(long long)i animated:(BOOL)a { [specs insertObject:s atIndex:i]; }
 - (void)removeSpecifier:(PSSpecifier *)s animated:(BOOL)a { [specs removeObject:s]; }
 - (void)reloadSpecifier:(PSSpecifier *)s animated:(BOOL)a {}
+- (void)removeContiguousSpecifiers:(NSArray *)s animated:(BOOL)a { [specs removeObjectsInArray:s]; }
 - (void)reloadSpecifiers {}
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {}
 - (void)presentViewController:(UIViewController *)v animated:(BOOL)a completion:(void (^)(void))c { shown=v; }
