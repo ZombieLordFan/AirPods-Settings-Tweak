@@ -117,8 +117,9 @@ int main(void) { @autoreleasepool {
     PSSpecifier *m=[l specifierForID:@"APS_AIRPODS"];
     CHECK("new page option: row opens it", [m propertyForKey:@"detail"]==APSModernController.class);
     APSModernController *mp=[APSModernController new]; [mp setSpecifier:m]; [mp loadViewIfNeeded]; [mp.tableView reloadData];
-    for (int s=0;s<3;s++) [mp tableView:mp.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:s]];
-    CHECK("new page: 3 sections build, 5 links, no writes", [mp numberOfSectionsInTableView:mp.tableView]==3 && [mp tableView:mp.tableView numberOfRowsInSection:2]==5 && gWrites==0);
+    [mp refresh];
+    for (int s=0;s<6;s++) [mp tableView:mp.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:s]];
+    CHECK("new page: 6 sections build, 5 menu rows, no writes", [mp numberOfSectionsInTableView:mp.tableView]==6 && [mp tableView:mp.tableView numberOfRowsInSection:3]==5 && gWrites==0);
     Set(@"modernPage",NO); gDevices=@[]; [l aps_refresh]; gDevices=@[Dev(0x200E,@"Test AirPods Pro 3")]; [l aps_refresh];
     gDevices=@[]; [l aps_refresh]; CHECK("disconnect removes the row", l->specs.count==3);
     gDevices=@[Dev(0x2027,@"Test AirPods Pro 3")]; [l aps_refresh]; CHECK("reconnect restores it", l->specs.count==5);
