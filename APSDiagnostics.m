@@ -42,7 +42,7 @@ static void APSFind(UIViewController *vc, Class cls, UIViewController **out) {
 }
 
 static void APSReport(void) {
-    NSMutableString *r = [NSMutableString stringWithFormat:@"AirPodsSettings 0.12.0 loaded\niOS %@\nHooks installed: %d\n",
+    NSMutableString *r = [NSMutableString stringWithFormat:@"AirPodsSettings 0.13.0 loaded\niOS %@\nHooks installed: %d\n",
                           UIDevice.currentDevice.systemVersion, APSHooked];
     UIViewController *top = nil, *list = nil;
     Class cls = NSClassFromString(@"PSUIPrefsListController");
@@ -100,6 +100,12 @@ static void APSReport(void) {
                     [r appendFormat:@"  %@: %ld%%\n", b.name, (long)b.percentCharge];
         }
         APSBatteryProbe(r);
+        NSString *root = @"/var/MobileAsset/AssetsV2/com_apple_MobileAsset_SharingDeviceAssets";
+        NSArray *files = [NSFileManager.defaultManager subpathsOfDirectoryAtPath:root error:nil];
+        NSArray *art = [files filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:
+            @"pathExtension IN {'mov', 'mp4', 'png', 'heic', 'car'}"]];
+        [r appendFormat:@"Device asset files: %lu, pictures: %lu\n", (unsigned long)files.count, (unsigned long)art.count];
+        for (NSString *f in [art subarrayWithRange:NSMakeRange(0, MIN(art.count, 40))]) [r appendFormat:@"  %@\n", f];
         BluetoothDevice *match = APSCurrentDevice();
         [r appendFormat:@"Matched as AirPods: %@\n", match ? @"YES" : @"NO"];
     } @catch (NSException *e) {

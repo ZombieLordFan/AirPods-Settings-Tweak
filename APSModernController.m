@@ -25,7 +25,10 @@ static NSDictionary *APSBatteryParts(NSString *deviceName) {
         NSDictionary *d = (__bridge NSDictionary *)describe(blob, (__bridge CFTypeRef)source);
         NSString *part = d[@"Part Identifier"], *name = d[@"Name"];
         if (part && d[@"Current Capacity"] && ([part isEqualToString:@"Case"] || [name isEqualToString:deviceName]))
+        {
             parts[part] = d[@"Current Capacity"];
+            if ([d[@"Is Charging"] boolValue]) parts[[part stringByAppendingString:@"Charging"]] = @YES;
+        }
     }
     CFRelease(blob);
     return parts;
@@ -104,6 +107,7 @@ static id APSSpecifierFor(BluetoothDevice *d, Class detail) {
     NSTimer *_timer;
     NSDictionary *_battery;
     int _ticks;
+    PSViewController *_fitHost;
 }
 - (void)setSpecifier:(id)specifier {
     [super setSpecifier:specifier];
@@ -146,31 +150,35 @@ static id APSSpecifierFor(BluetoothDevice *d, Class detail) {
     [v.heightAnchor constraintEqualToConstant:90].active = YES;
     return v;
 }
-- (UIView *)ring:(NSNumber *)level {
+- (UIView *)ring:(NSNumber *)level charging:(BOOL)charging {
     UIView *v = [UIView new];
-    [v.widthAnchor constraintEqualToConstant:32].active = YES;
-    [v.heightAnchor constraintEqualToConstant:32].active = YES;
-    UIBezierPath *path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(16, 16) radius:14
-                                                    startAngle:-M_PI_2 endAngle:3 * M_PI_2 clockwise:YES];
-    for (int i = 0; i < 2; i++) {
-        CAShapeLayer *l = [CAShapeLayer layer];
-        l.path = path.CGPath;
-        l.fillColor = UIColor.clearColor.CGColor;
-        l.lineWidth = 3.5;
-        l.lineCap = kCALineCapRound;
-        l.strokeColor = (i ? (level.intValue <= 20 ? UIColor.systemRedColor : UIColor.systemGreenColor)
-                           : UIColor.tertiarySystemFillColor).CGColor;
-        if (i) l.strokeEnd = level.doubleValue / 100;
-        [v.layer addSublayer:l];
+    [v.widthAnchor constraintEqualToConstant:34].active = YES;
+    [v.heightAnchor constraintEqualToConstant:34].active = YES;
+    UIColor *colour = level.intValue <= 20 && !charging ? UIColor.systemRedColor : UIColor.systemGreenColor;
+    CAShapeLayer *l = [CAShapeLayer layer];
+    l.path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(17, 17) radius:15
+                                        startAngle:-M_PI_2 endAngle:3 * M_PI_2 clockwise:YES].CGPath;
+    l.fillColor = UIColor.clearColor.CGColor;
+    l.strokeColor = colour.CGColor;
+    l.lineWidth = 3;
+    l.lineCap = kCALineCapRound;
+    l.strokeEnd = level.doubleValue / 100 * 0.92;
+    [v.layer addSublayer:l];
+    if (charging) {
+        UIImageView *bolt = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"bolt.fill"]];
+        bolt.tintColor = colour;
+        bolt.contentMode = UIViewContentModeScaleAspectFit;
+        bolt.frame = CGRectMake(9, 8, 16, 18);
+        [v addSubview:bolt];
     }
     return v;
 }
-- (UIView *)column:(UIView *)art level:(NSNumber *)level text:(NSString *)text {
+- (UIView *)column:(UIView *)art level:(NSNumber *)level charging:(BOOL)charging text:(NSString *)text {
     UILabel *label = [UILabel new];
     label.text = text;
     label.font = [UIFont systemFontOfSize:14];
     label.textColor = UIColor.secondaryLabelColor;
-    UIStackView *c = [[UIStackView alloc] initWithArrangedSubviews:@[art, [self ring:level], label]];
+    UIStackView *c = [[UIStackView alloc] initWithArrangedSubviews:@[art, [self ring:level charging:charging], label]];
     c.axis = UILayoutConstraintAxisVertical;
     c.alignment = UIStackViewAlignmentCenter;
     c.spacing = 10;
@@ -181,10 +189,14 @@ static id APSSpecifierFor(BluetoothDevice *d, Class detail) {
     NSNumber *low = (l && r) ? (l.intValue < r.intValue ? l : r) : (l ?: r);
     NSString *buds = (l && r && ![l isEqual:r]) ? [NSString stringWithFormat:@"L %@%%  R %@%%", l, r]
                    : (low ? [NSString stringWithFormat:@"%@%%", low] : @"\u2013");
-    NSString *caseText = box ? [NSString stringWithFormat:@"%@%%", box] : @"\u2013";
+    BOOL budCharging = _battery[@"LeftCharging"] || _battery[@"RightCharging"];
     UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[
-        [self column:[self art:@"buds.png" symbol:@"airpodspro"] level:low text:buds],
-        [self column:[self art:@"case.png" symbol:@"airpodspro.chargingcase.wireless.fill"] level:box text:caseText]]];
+        [self column:[self art:@"buds.png" symbol:@"airpodspro"] level:low charging:budCharging text:buds]]];
+    // Like iOS: the case is only shown while it is reporting a level.
+    if (box)
+        [row addArrangedSubview:[self column:[self art:@"case.png" symbol:@"airpodspro.chargingcase.wireless.fill"]
+                                       level:box charging:_battery[@"CaseCharging"] != nil
+                                        text:[NSString stringWithFormat:@"%@%%", box]]];
     row.distribution = UIStackViewDistributionFillEqually;
     row.frame = CGRectMake(20, 12, 280, 164);
     row.autoresizingMask = UIViewAutoresizingFlexibleWidth;
@@ -301,8 +313,8 @@ static id APSSpecifierFor(BluetoothDevice *d, Class detail) {
     if (s == 4) return @[@[@"Battery", @"battery.100", UIColor.systemGreenColor, @"prefs:root=BATTERY_USAGE"],
                          @[@"Find My", @"location.circle.fill", UIColor.systemGreenColor, @"findmy://"],
                          @[@"Privacy", @"hand.raised.fill", UIColor.systemBlueColor, @"prefs:root=Privacy"]];
-    return @[@[@"About AirPods Pro fit", @"info.circle.fill", UIColor.systemGrayColor, @"apple"],
-             @[@"Test acoustic seal", @"waveform", UIColor.systemBlueColor, @"apple"]];
+    return @[@[@"About AirPods Pro fit", @"info.circle.fill", UIColor.systemGrayColor, @"fit"],
+             @[@"Test acoustic seal", @"waveform", UIColor.systemBlueColor, @"fit"]];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 6; }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
@@ -359,6 +371,7 @@ static id APSSpecifierFor(BluetoothDevice *d, Class detail) {
     if ([to isEqualToString:@"rename"]) [self rename];
     else if ([to isEqualToString:@"none"]) [self note:@"Live Translation needs a much newer iOS and iPhone software."];
     else if ([to isEqualToString:@"apple"]) [self openApplePage];
+    else if ([to isEqualToString:@"fit"]) [self openFitTest];
     else [UIApplication.sharedApplication openURL:[NSURL URLWithString:to] options:@{} completionHandler:nil];
 }
 - (void)rename {
@@ -373,6 +386,31 @@ static id APSSpecifierFor(BluetoothDevice *d, Class detail) {
         [self refresh];
     }]];
     [self presentViewController:a animated:YES completion:nil];
+}
+// Apple's presentFitTestController: only needs the page's specifier (bt-device).
+// The page is attached as a hidden child so it can present the test over ours.
+- (void)openFitTest {
+    BluetoothDevice *d = [self device];
+    APSAppleDevice(d);
+    Class page = NSClassFromString(@"BTSDeviceConfigController");
+    id spec = APSSpecifierFor(d, page);
+    SEL present = NSSelectorFromString(@"presentFitTestController:");
+    if (!spec || ![page instancesRespondToSelector:present]) { [self note:@"The seal test is unavailable."]; return; }
+    if (!_fitHost) {
+        PSViewController *vc = [page new];
+        [(id)vc setRootController:[(id)self rootController]];
+        [(id)vc setParentController:self];
+        [vc setSpecifier:spec];
+        [self addChildViewController:vc];
+        vc.view.frame = CGRectZero;
+        vc.view.hidden = YES;
+        [self.view addSubview:vc.view];
+        [vc didMoveToParentViewController:self];
+        _fitHost = vc;
+    }
+    [_fitHost setSpecifier:spec];
+    void (*call)(id, SEL, id) = (void *)[_fitHost methodForSelector:present];
+    call(_fitHost, present, nil);
 }
 - (void)openApplePage {
     BluetoothDevice *d = [self device];
