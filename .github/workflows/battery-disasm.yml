@@ -1,0 +1,17 @@
+name: Disassemble battery code (iOS 15.6)
+on: workflow_dispatch
+jobs:
+  disasm:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - run: |
+          brew install blacktop/tap/ipsw
+          URL=$(ipsw download ipsw --device iPhone14,5 --build 19G71 --urls | grep -m1 '^https')
+          curl -L --fail -o fw.ipsw "$URL"
+          ipsw extract --dyld --dyld-arch arm64e fw.ipsw -o fw && rm fw.ipsw
+          DSC=$(find fw -name dyld_shared_cache_arm64e | head -1)
+          mkdir out
+          ipsw dyld disass "$DSC" --image /System/Library/PrivateFrameworks/BluetoothManager.framework/BluetoothManager --no-color > out/BluetoothManager.asm
+      - uses: actions/upload-artifact@v4
+        with: { name: battery-code, path: out }
