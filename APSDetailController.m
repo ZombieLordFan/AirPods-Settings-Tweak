@@ -6,7 +6,7 @@ static BOOL APSIsAirPods(BluetoothDevice *d) {
     if (![d respondsToSelector:@selector(productId)]) return NO;
     switch ([d productId]) {
         case 0x2002: case 0x200F: case 0x2013: case 0x2019: case 0x201B:
-        case 0x200E: case 0x2014: case 0x2024: case 0x2027:
+        case 0x200E: case 0x2014: case 0x2024: case 0x2027: case 0x2028:
         case 0x200A: case 0x201F: return YES;
         default: return [d respondsToSelector:@selector(name)] && [d.name containsString:@"AirPods"];
     }

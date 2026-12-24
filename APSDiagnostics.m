@@ -1,4 +1,37 @@
 #import "APS.h"
+#import <dlfcn.h>
+
+static id APSBatteryController; // kept alive so it has time to fill its list
+
+static void APSBatteryStart(void) {
+    Class bc = NSClassFromString(@"BCBatteryDeviceController");
+    if (bc && ![bc respondsToSelector:@selector(sharedInstance)]) APSBatteryController = [bc new];
+}
+
+static void APSBatteryProbe(NSMutableString *r) {
+    if ([APSBatteryController respondsToSelector:@selector(connectedDevices)]) {
+        NSArray *list = [APSBatteryController connectedDevices];
+        [r appendFormat:@"Own battery controller: %lu entries\n", (unsigned long)list.count];
+        for (id b in list) {
+            @try { [r appendFormat:@"  %@: %@%%, part %@\n", [b valueForKey:@"name"],
+                                   [b valueForKey:@"percentCharge"], [b valueForKey:@"parts"]]; }
+            @catch (NSException *e) { [r appendString:@"  unreadable entry\n"]; }
+        }
+    }
+    CFTypeRef (*copy)(int) = dlsym(RTLD_DEFAULT, "IOPSCopyPowerSourcesByType");
+    CFArrayRef (*names)(CFTypeRef) = dlsym(RTLD_DEFAULT, "IOPSCopyPowerSourcesList");
+    CFDictionaryRef (*describe)(CFTypeRef, CFTypeRef) = dlsym(RTLD_DEFAULT, "IOPSGetPowerSourceDescription");
+    if (!copy || !names || !describe) { [r appendString:@"Power sources: unavailable\n"]; return; }
+    CFTypeRef blob = copy(4); // accessories (value from memory, unverified)
+    if (!blob) { [r appendString:@"Power sources: none\n"]; return; }
+    NSArray *list = CFBridgingRelease(names(blob));
+    [r appendFormat:@"Power sources: %lu\n", (unsigned long)list.count];
+    for (id source in list) {
+        NSDictionary *d = (__bridge NSDictionary *)describe(blob, (__bridge CFTypeRef)source);
+        [r appendFormat:@"  %@: %@, part %@\n", d[@"Name"], d[@"Current Capacity"], d[@"Part Identifier"]];
+    }
+    CFRelease(blob);
+}
 
 BOOL APSHooked = NO;
 
@@ -9,7 +42,7 @@ static void APSFind(UIViewController *vc, Class cls, UIViewController **out) {
 }
 
 static void APSReport(void) {
-    NSMutableString *r = [NSMutableString stringWithFormat:@"AirPodsSettings 0.8.0 loaded\niOS %@\nHooks installed: %d\n",
+    NSMutableString *r = [NSMutableString stringWithFormat:@"AirPodsSettings 0.9.0 loaded\niOS %@\nHooks installed: %d\n",
                           UIDevice.currentDevice.systemVersion, APSHooked];
     UIViewController *top = nil, *list = nil;
     Class cls = NSClassFromString(@"PSUIPrefsListController");
@@ -66,6 +99,7 @@ static void APSReport(void) {
                 if ([b respondsToSelector:@selector(name)] && [b respondsToSelector:@selector(percentCharge)])
                     [r appendFormat:@"  %@: %ld%%\n", b.name, (long)b.percentCharge];
         }
+        APSBatteryProbe(r);
         BluetoothDevice *match = APSCurrentDevice();
         [r appendFormat:@"Matched as AirPods: %@\n", match ? @"YES" : @"NO"];
     } @catch (NSException *e) {
@@ -87,6 +121,7 @@ void APSDiagStart(void) {
                                                      queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
         if (shown) return;
         shown = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ APSBatteryStart(); });
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ APSReport(); });
     }];
 }
