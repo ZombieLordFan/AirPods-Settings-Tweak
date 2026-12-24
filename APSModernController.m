@@ -95,8 +95,7 @@ static id APSSpecifierFor(BluetoothDevice *d, Class detail) {
 }
 @end
 
-@interface APSModernController () <UITextFieldDelegate>
-@end
+@interface APSModernController () @end
 @implementation APSModernController {
     NSString *_address;
     UITableView *_table;
@@ -104,319 +103,287 @@ static id APSSpecifierFor(BluetoothDevice *d, Class detail) {
     APSVolumeBar *_bar;
     NSTimer *_timer;
     NSDictionary *_battery;
-    NSArray<UILabel *> *_levels;
     int _ticks;
 }
-
 - (void)setSpecifier:(id)specifier {
     [super setSpecifier:specifier];
     _address = [[(id<APSProperties>)specifier propertyForKey:@"apsAddress"] copy];
 }
-
 - (BluetoothDevice *)device {
     BluetoothDevice *d = APSCurrentDevice();
     return (!_address || [d.address isEqualToString:_address]) ? d : nil;
 }
-
+- (id)currentSpecifier { return nil; } // Apple's AirPods page asks its parent for this
 - (UITableView *)tableView {
     if (!_table) {
         _table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
         _table.dataSource = self;
         _table.delegate = self;
-        _table.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     }
     return _table;
 }
-
 - (void)loadView { self.view = self.tableView; }
-
 - (void)viewDidLoad {
     [super viewDidLoad];
     _system = [[MPVolumeView alloc] initWithFrame:CGRectMake(-1000, -1000, 100, 30)];
     [self.view addSubview:_system];
+}
+- (void)refresh {
+    self.title = [self device].name ?: @"AirPods";
+    _battery = APSBatteryParts([self device].name);
     self.tableView.tableHeaderView = [self header];
+    [self.tableView reloadData];
 }
 
-// Pairing-popup layout: left, right and case with their levels, then the name.
-- (UIView *)header {
-    UIView *h = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 200)];
-    UIStackView *row = [[UIStackView alloc] initWithFrame:CGRectMake(20, 12, 280, 130)];
-    row.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    row.distribution = UIStackViewDistributionFillEqually;
-    NSMutableArray *labels = [NSMutableArray new];
-    for (NSString *symbol in @[@"airpodpro.left", @"airpodpro.right", @""]) {
-        UIView *art;
-        if (symbol.length) {
-            UIImageView *bud = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol]];
-            bud.tintColor = UIColor.labelColor;
-            bud.contentMode = UIViewContentModeScaleAspectFit;
-            art = bud;
-        } else {
-            art = [UIView new];
-            UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 18, 76, 60)];
-            box.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
-            box.layer.cornerRadius = 22;
-            box.layer.borderWidth = 1;
-            box.layer.borderColor = UIColor.separatorColor.CGColor;
-            UIView *led = [[UIView alloc] initWithFrame:CGRectMake(35, 22, 6, 6)];
-            led.backgroundColor = UIColor.systemGreenColor;
-            led.layer.cornerRadius = 3;
-            [box addSubview:led];
-            [art addSubview:box];
-        }
-        [art.widthAnchor constraintEqualToConstant:76].active = YES;
-        [art.heightAnchor constraintEqualToConstant:96].active = YES;
-        UILabel *level = [UILabel new];
-        level.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-        level.textAlignment = NSTextAlignmentCenter;
-        [labels addObject:level];
-        UIStackView *column = [[UIStackView alloc] initWithArrangedSubviews:@[art, level]];
-        column.axis = UILayoutConstraintAxisVertical;
-        column.alignment = UIStackViewAlignmentCenter;
-        column.spacing = 6;
-        [row addArrangedSubview:column];
+// ---- Header: artwork with battery rings
+// Optional own artwork: /var/mobile/AirPodsSettings/buds.png and case.png
+- (UIView *)art:(NSString *)file symbol:(NSString *)symbol {
+    UIImage *own = [UIImage imageWithContentsOfFile:[@"/var/mobile/AirPodsSettings/" stringByAppendingString:file]];
+    UIImageView *v = [[UIImageView alloc] initWithImage:own ?: [UIImage systemImageNamed:symbol]];
+    v.tintColor = UIColor.labelColor;
+    v.contentMode = UIViewContentModeScaleAspectFit;
+    [v.widthAnchor constraintEqualToConstant:120].active = YES;
+    [v.heightAnchor constraintEqualToConstant:90].active = YES;
+    return v;
+}
+- (UIView *)ring:(NSNumber *)level {
+    UIView *v = [UIView new];
+    [v.widthAnchor constraintEqualToConstant:32].active = YES;
+    [v.heightAnchor constraintEqualToConstant:32].active = YES;
+    UIBezierPath *path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(16, 16) radius:14
+                                                    startAngle:-M_PI_2 endAngle:3 * M_PI_2 clockwise:YES];
+    for (int i = 0; i < 2; i++) {
+        CAShapeLayer *l = [CAShapeLayer layer];
+        l.path = path.CGPath;
+        l.fillColor = UIColor.clearColor.CGColor;
+        l.lineWidth = 3.5;
+        l.lineCap = kCALineCapRound;
+        l.strokeColor = (i ? (level.intValue <= 20 ? UIColor.systemRedColor : UIColor.systemGreenColor)
+                           : UIColor.tertiarySystemFillColor).CGColor;
+        if (i) l.strokeEnd = level.doubleValue / 100;
+        [v.layer addSublayer:l];
     }
-    _levels = labels;
-    [self showBattery];
-    UITextField *name = [[UITextField alloc] initWithFrame:CGRectMake(20, 154, 280, 34)];
-    name.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    name.text = [self device].name ?: @"AirPods";
-    name.font = [UIFont systemFontOfSize:24 weight:UIFontWeightBold];
-    name.textAlignment = NSTextAlignmentCenter;
-    name.returnKeyType = UIReturnKeyDone;
-    name.delegate = self;
+    return v;
+}
+- (UIView *)column:(UIView *)art level:(NSNumber *)level text:(NSString *)text {
+    UILabel *label = [UILabel new];
+    label.text = text;
+    label.font = [UIFont systemFontOfSize:14];
+    label.textColor = UIColor.secondaryLabelColor;
+    UIStackView *c = [[UIStackView alloc] initWithArrangedSubviews:@[art, [self ring:level], label]];
+    c.axis = UILayoutConstraintAxisVertical;
+    c.alignment = UIStackViewAlignmentCenter;
+    c.spacing = 10;
+    return c;
+}
+- (UIView *)header {
+    NSNumber *l = _battery[@"Left"], *r = _battery[@"Right"], *box = _battery[@"Case"];
+    NSNumber *low = (l && r) ? (l.intValue < r.intValue ? l : r) : (l ?: r);
+    NSString *buds = (l && r && ![l isEqual:r]) ? [NSString stringWithFormat:@"L %@%%  R %@%%", l, r]
+                   : (low ? [NSString stringWithFormat:@"%@%%", low] : @"\u2013");
+    NSString *caseText = box ? [NSString stringWithFormat:@"%@%%", box] : @"\u2013";
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[
+        [self column:[self art:@"buds.png" symbol:@"airpodspro"] level:low text:buds],
+        [self column:[self art:@"case.png" symbol:@"airpodspro.chargingcase.wireless.fill"] level:box text:caseText]]];
+    row.distribution = UIStackViewDistributionFillEqually;
+    row.frame = CGRectMake(20, 12, 280, 164);
+    row.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    UIView *h = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 184)];
     [h addSubview:row];
-    [h addSubview:name];
     return h;
 }
 
-- (void)showBattery {
-    NSArray *keys = @[@"Left", @"Right", @"Case"], *titles = @[@"L", @"R", @"Case"];
-    for (NSUInteger i = 0; i < _levels.count; i++) {
-        NSNumber *n = _battery[keys[i]];
-        _levels[i].text = n ? [NSString stringWithFormat:@"%@ %@%%", titles[i], n]
-                            : [NSString stringWithFormat:@"%@ \u2013", titles[i]];
-    }
-}
-
-- (BOOL)textFieldShouldReturn:(UITextField *)f { [f resignFirstResponder]; return YES; }
-- (void)textFieldDidEndEditing:(UITextField *)f {
-    BluetoothDevice *d = [self device];
-    if (f.text.length && ![f.text isEqualToString:d.name] && [d respondsToSelector:@selector(setUserName:)])
-        [d setUserName:f.text];
-}
-
-- (UISlider *)systemSlider {
-    for (UIView *v in _system.subviews)
-        if ([v isKindOfClass:UISlider.class]) return (UISlider *)v;
-    return nil;
-}
-
-// Follows volume buttons and AirPods changes while the page is on screen.
 - (void)syncVolume {
     UISlider *s = [self systemSlider];
     if (s && !_bar.isTracking) _bar.value = s.value;
     if (++_ticks % 20) return; // battery every 5 s
     NSDictionary *now = APSBatteryParts([self device].name);
-    if (![now isEqual:_battery]) {
-        _battery = now;
-        [self showBattery];
-    }
+    if (![now isEqual:_battery]) [self refresh];
 }
-
+- (UISlider *)systemSlider {
+    for (UIView *v in _system.subviews)
+        if ([v isKindOfClass:UISlider.class]) return (UISlider *)v;
+    return nil;
+}
+- (void)volumeChanged:(APSVolumeBar *)bar {
+    UISlider *s = [self systemSlider];
+    s.value = bar.value;
+    [s sendActionsForControlEvents:UIControlEventValueChanged];
+}
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    _battery = APSBatteryParts([self device].name);
-    [self showBattery];
-    [self.tableView reloadData];
+    [self refresh];
     [_timer invalidate];
     __weak typeof(self) weakSelf = self;
     _timer = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) { [weakSelf syncVolume]; }];
 }
-
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
     [_timer invalidate];
     _timer = nil;
 }
 
-// Apple's AirPods page asks its parent for this.
-- (id)currentSpecifier { return nil; }
-
-- (NSArray *)links {
-    return @[@[@"Audio & Controls", @"speaker.wave.3.fill", @""],
-             @[@"Test acoustic seal", @"waveform", @""],
-             @[@"Accessibility", @"figure.wave", @"prefs:root=ACCESSIBILITY"],
-             @[@"Privacy", @"hand.raised.fill", @"prefs:root=Privacy"],
-             @[@"Find My", @"location.circle.fill", @"findmy://"]];
-}
-
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 3; }
-- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s == 2 ? [self links].count : 1; }
-- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
-    return s == 0 ? @"Listening Mode" : (s == 1 ? @"Volume" : nil);
-}
-- (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
-    return s == 2 ? @"Audio & Controls and the seal test open Apple's AirPods page." : nil;
-}
-
-// Coloured Settings-style squares; Find My uses the app's own icon from this iPhone.
-- (UIImage *)iconFor:(NSArray *)link {
-    SEL sel = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
-    if ([link[2] isEqualToString:@"findmy://"] && [UIImage respondsToSelector:sel]) {
-        UIImage *(*get)(id, SEL, NSString *, int, CGFloat) = (void *)[UIImage methodForSelector:sel];
-        UIImage *app = get(UIImage.class, sel, @"com.apple.findmy", 0, UIScreen.mainScreen.scale);
-        if (app) return app;
-    }
-    UIColor *colour = @{@"speaker.wave.3.fill": UIColor.systemRedColor, @"waveform": UIColor.systemTealColor,
-                        @"figure.wave": UIColor.systemBlueColor, @"hand.raised.fill": UIColor.systemBlueColor}[link[1]]
-                      ?: UIColor.systemGreenColor;
-    UIImage *symbol = [[UIImage systemImageNamed:link[1]] imageWithTintColor:UIColor.whiteColor
-                                                              renderingMode:UIImageRenderingModeAlwaysOriginal];
-    return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(29, 29)]
-        imageWithActions:^(UIGraphicsImageRendererContext *c) {
-            [colour setFill];
-            [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 29, 29) cornerRadius:7] fill];
-            CGSize z = symbol.size;
-            CGFloat k = MIN(20 / MAX(z.width, 1), 20 / MAX(z.height, 1));
-            [symbol drawInRect:CGRectMake((29 - z.width * k) / 2, (29 - z.height * k) / 2, z.width * k, z.height * k)];
-        }];
-}
-
-- (UIView *)modeButtons {
-    BOOL allowed = [[[NSUserDefaults alloc] initWithSuiteName:@"com.local.airpodssettings"] boolForKey:@"noiseControl"];
-    unsigned current = [self device].listeningMode;
+// ---- Listening Mode pill
+- (UIView *)modeBar {
+    UIView *v = [UIView new];
+    UIView *track = [UIView new];
+    track.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    track.layer.cornerRadius = 26;
+    track.translatesAutoresizingMaskIntoConstraints = NO;
     UIStackView *row = [UIStackView new];
     row.distribution = UIStackViewDistributionFillEqually;
     row.alignment = UIStackViewAlignmentTop;
-    NSArray *items = @[@[@"Noise Cancellation", @"person.crop.circle.fill", @2],
-                       @[@"Transparency", @"person.wave.2.fill", @3],
-                       @[@"Adaptive", @"sparkles", @4]];
-    for (NSArray *item in items) {
-        unsigned mode = [item[2] unsignedIntValue];
-        BOOL on = current == mode;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [v addSubview:track];
+    [v addSubview:row];
+    unsigned current = [self device].listeningMode;
+    for (NSArray *item in @[@[@"Transparency", @"person.wave.2.fill", @3], @[@"Adaptive", @"sparkles", @4],
+                            @[@"Noise\nCancellation", @"person.crop.circle.fill", @2]]) {
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-        b.tag = mode;
-        b.enabled = allowed && mode != 4;
-        b.alpha = mode == 4 ? 0.4 : 1;
+        b.tag = [item[2] integerValue];
         b.accessibilityLabel = item[0];
-        b.backgroundColor = on ? UIColor.systemBlueColor : UIColor.tertiarySystemFillColor;
-        b.tintColor = on ? UIColor.whiteColor : UIColor.labelColor;
-        b.layer.cornerRadius = 30;
+        b.tintColor = UIColor.labelColor;
+        b.layer.cornerRadius = 22;
+        if (current == b.tag) b.backgroundColor = UIColor.systemGray3Color;
         [b setImage:[UIImage systemImageNamed:item[1]] forState:UIControlStateNormal];
         [b addTarget:self action:@selector(modeTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [b.widthAnchor constraintEqualToConstant:60].active = YES;
-        [b.heightAnchor constraintEqualToConstant:60].active = YES;
+        [b.widthAnchor constraintEqualToConstant:80].active = YES;
+        [b.heightAnchor constraintEqualToConstant:44].active = YES;
         UILabel *l = [UILabel new];
         l.text = item[0];
-        l.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption2];
-        l.textAlignment = NSTextAlignmentCenter;
         l.numberOfLines = 2;
-        UIStackView *column = [[UIStackView alloc] initWithArrangedSubviews:@[b, l]];
-        column.axis = UILayoutConstraintAxisVertical;
-        column.alignment = UIStackViewAlignmentCenter;
-        column.spacing = 6;
-        [row addArrangedSubview:column];
+        l.textAlignment = NSTextAlignmentCenter;
+        l.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+        UIStackView *c = [[UIStackView alloc] initWithArrangedSubviews:@[b, l]];
+        c.axis = UILayoutConstraintAxisVertical;
+        c.alignment = UIStackViewAlignmentCenter;
+        c.spacing = 8;
+        [row addArrangedSubview:c];
     }
-    return row;
-}
-
-- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    if (ip.section == 2) {
-        NSArray *link = [self links][ip.row];
-        cell.textLabel.text = link[0];
-        cell.imageView.image = [self iconFor:link];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        return cell;
-    }
-    if (ip.section == 0) {
-        // Apple's own control, with our buttons as the fallback.
-        Class apple;
-        id spec = APSSpecifierFor([self device], Nil);
-        apple = NSClassFromString(@"BTAccessoryListeningModeControl");
-        if (spec && apple) {
-            UITableViewCell *c = [[apple alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-            if ([c respondsToSelector:@selector(refreshCellContentsWithSpecifier:)]) {
-                [c refreshCellContentsWithSpecifier:spec];
-                // The generic cell text was drawn over the mode buttons.
-                c.textLabel.text = nil;
-                c.detailTextLabel.text = nil;
-                c.imageView.image = nil;
-                c.accessoryType = UITableViewCellAccessoryNone;
-                c.accessoryView = nil;
-                c.selectionStyle = UITableViewCellSelectionStyleNone;
-                return c;
-            }
-        }
-    }
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    UIView *content;
-    if (ip.section == 0) {
-        content = [self modeButtons];
-    } else {
-        _bar = [APSVolumeBar new];
-        _bar.value = AVAudioSession.sharedInstance.outputVolume;
-        _bar.accessibilityLabel = @"Volume";
-        [_bar addTarget:self action:@selector(volumeChanged:) forControlEvents:UIControlEventValueChanged];
-        [_bar.heightAnchor constraintEqualToConstant:44].active = YES;
-        content = _bar;
-    }
-    content.translatesAutoresizingMaskIntoConstraints = NO;
-    [cell.contentView addSubview:content];
-    UILayoutGuide *g = cell.contentView.layoutMarginsGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [content.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
-        [content.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
-        [content.topAnchor constraintEqualToAnchor:g.topAnchor],
-        [content.bottomAnchor constraintEqualToAnchor:g.bottomAnchor]]];
-    return cell;
+        [row.leadingAnchor constraintEqualToAnchor:v.leadingAnchor],
+        [row.trailingAnchor constraintEqualToAnchor:v.trailingAnchor],
+        [row.topAnchor constraintEqualToAnchor:v.topAnchor constant:4],
+        [row.bottomAnchor constraintEqualToAnchor:v.bottomAnchor],
+        [track.leadingAnchor constraintEqualToAnchor:v.leadingAnchor],
+        [track.trailingAnchor constraintEqualToAnchor:v.trailingAnchor],
+        [track.topAnchor constraintEqualToAnchor:v.topAnchor],
+        [track.heightAnchor constraintEqualToConstant:52]]];
+    return v;
 }
-
-- (CGFloat)tableView:(UITableView *)t heightForRowAtIndexPath:(NSIndexPath *)ip {
-    return ip.section == 0 ? 110 : UITableViewAutomaticDimension;
-}
-
-- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
-    [t deselectRowAtIndexPath:ip animated:YES];
-    if (ip.section != 2) return;
-    NSString *url = [self links][ip.row][2];
-    if (url.length) {
-        [UIApplication.sharedApplication openURL:[NSURL URLWithString:url] options:@{} completionHandler:nil];
-        return;
-    }
-    BluetoothDevice *d = [self device];
-    APSAppleDevice(d); // loads Apple's bundle
-    Class page = NSClassFromString(@"BTSDeviceConfigController");
-    id spec = APSSpecifierFor(d, page);
-    if (!page || !spec) return;
-    PSViewController *vc = [page new];
-    [(id)vc setRootController:[(id)self rootController]];
-    [(id)vc setParentController:self];
-    [vc setSpecifier:spec];
-    [self.navigationController pushViewController:vc animated:YES];
-}
-
 - (void)modeTapped:(UIButton *)b {
+    if (b.tag == 4) { [self note:@"Adaptive is not available on this iOS version."]; return; }
     BluetoothDevice *d = [self device];
     if (![d respondsToSelector:@selector(setListeningMode:)]) return;
     [d setListeningMode:(unsigned)b.tag];
     [self waitForMode:(unsigned)b.tag tries:40];
 }
-
-// Redraw as soon as the system reports the new mode (checks every 0.1 s).
 - (void)waitForMode:(unsigned)mode tries:(int)tries {
     if ([self device].listeningMode == mode || tries == 0) { [self.tableView reloadData]; return; }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10), dispatch_get_main_queue(), ^{
         [self waitForMode:mode tries:tries - 1];
     });
 }
+- (void)note:(NSString *)text {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:text preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
 
-- (void)volumeChanged:(APSVolumeBar *)bar {
-    for (UIView *v in _system.subviews)
-        if ([v isKindOfClass:UISlider.class]) {
-            ((UISlider *)v).value = bar.value;
-            [(UISlider *)v sendActionsForControlEvents:UIControlEventValueChanged];
+// ---- Rows: title, symbol, colour, destination ("apple", "rename", "none" or a URL)
+- (NSArray *)rows:(NSInteger)s {
+    if (s == 0) return @[@[@"Name", @"", UIColor.clearColor, @"rename"]];
+    if (s == 3) return @[@[@"Audio & Routing", @"speaker.wave.3.fill", UIColor.systemRedColor, @"apple"],
+                         @[@"Hearing Health", @"ear.fill", UIColor.systemBlueColor, @"x-apple-health://"],
+                         @[@"Controls & Gestures", @"hand.tap.fill", UIColor.systemGrayColor, @"apple"],
+                         @[@"Live Translation (Beta)", @"character.bubble.fill", UIColor.systemTealColor, @"none"],
+                         @[@"Accessibility", @"figure.wave", UIColor.systemBlueColor, @"prefs:root=ACCESSIBILITY"]];
+    if (s == 4) return @[@[@"Battery", @"battery.100", UIColor.systemGreenColor, @"prefs:root=BATTERY_USAGE"],
+                         @[@"Find My", @"location.circle.fill", UIColor.systemGreenColor, @"findmy://"],
+                         @[@"Privacy", @"hand.raised.fill", UIColor.systemBlueColor, @"prefs:root=Privacy"]];
+    return @[@[@"About AirPods Pro fit", @"info.circle.fill", UIColor.systemGrayColor, @"apple"],
+             @[@"Test acoustic seal", @"waveform", UIColor.systemBlueColor, @"apple"]];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 6; }
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
+    return (s == 1 || s == 2) ? 1 : [self rows:s].count;
+}
+- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
+    return s == 1 ? @"Listening Mode" : (s == 2 ? @"Volume" : (s == 5 ? @"Fit & Comfort" : nil));
+}
+- (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
+    return s == 5 ? @"The acoustic seal test checks which ear tips give the best fit." : nil;
+}
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+    if (ip.section == 1 || ip.section == 2) {
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.backgroundColor = UIColor.clearColor;
+        UIView *content;
+        if (ip.section == 1) content = [self modeBar];
+        else {
+            _bar = [APSVolumeBar new];
+            UISlider *s = [self systemSlider];
+            _bar.value = s ? s.value : AVAudioSession.sharedInstance.outputVolume;
+            _bar.accessibilityLabel = @"Volume";
+            [_bar addTarget:self action:@selector(volumeChanged:) forControlEvents:UIControlEventValueChanged];
+            [_bar.heightAnchor constraintEqualToConstant:44].active = YES;
+            content = _bar;
         }
+        content.translatesAutoresizingMaskIntoConstraints = NO;
+        [cell.contentView addSubview:content];
+        [NSLayoutConstraint activateConstraints:@[
+            [content.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor],
+            [content.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor],
+            [content.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor],
+            [content.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor]]];
+        return cell;
+    }
+    NSArray *row = [self rows:ip.section][ip.row];
+    cell.textLabel.text = row[0];
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    if (ip.section == 0) { cell.detailTextLabel.text = [self device].name; return cell; }
+    cell.imageView.image = [UIImage systemImageNamed:row[1]];
+    cell.imageView.tintColor = row[2];
+    SEL sel = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
+    if ([row[3] isEqualToString:@"findmy://"] && [UIImage respondsToSelector:sel]) {
+        UIImage *(*get)(id, SEL, NSString *, int, CGFloat) = (void *)[UIImage methodForSelector:sel];
+        cell.imageView.image = get(UIImage.class, sel, @"com.apple.findmy", 0, UIScreen.mainScreen.scale) ?: cell.imageView.image;
+    }
+    return cell;
+}
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [t deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section == 1 || ip.section == 2) return;
+    NSString *to = [self rows:ip.section][ip.row][3];
+    if ([to isEqualToString:@"rename"]) [self rename];
+    else if ([to isEqualToString:@"none"]) [self note:@"Live Translation needs a much newer iOS and iPhone software."];
+    else if ([to isEqualToString:@"apple"]) [self openApplePage];
+    else [UIApplication.sharedApplication openURL:[NSURL URLWithString:to] options:@{} completionHandler:nil];
+}
+- (void)rename {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Name" message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *f) { f.text = [self device].name; }];
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    __weak UIAlertController *weakAlert = a;
+    [a addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        NSString *name = weakAlert.textFields.firstObject.text;
+        BluetoothDevice *d = [self device];
+        if (name.length && [d respondsToSelector:@selector(setUserName:)]) [d setUserName:name];
+        [self refresh];
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (void)openApplePage {
+    BluetoothDevice *d = [self device];
+    APSAppleDevice(d); // loads Apple's bundle
+    Class page = NSClassFromString(@"BTSDeviceConfigController");
+    id spec = APSSpecifierFor(d, page);
+    if (!page || !spec) { [self note:@"Apple's AirPods page is unavailable."]; return; }
+    PSViewController *vc = [page new];
+    [(id)vc setRootController:[(id)self rootController]];
+    [(id)vc setParentController:self];
+    [vc setSpecifier:spec];
+    [self.navigationController pushViewController:vc animated:YES];
 }
 @end
