@@ -3,6 +3,7 @@
 typedef struct { unsigned char b[5]; } APSBattery;
 @interface BluetoothDevice : NSObject
 - (BOOL)batteryStatus:(APSBattery *)status;
+- (void)setUserName:(NSString *)name;
 - (NSString *)name;
 - (NSString *)address;
 - (BOOL)connected;
@@ -42,6 +43,10 @@ typedef struct { unsigned char b[5]; } APSBattery;
 @interface APSDetailController : PSViewController <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, readonly) UITableView *tableView;
 - (instancetype)initWithAddress:(NSString *)address;
+@end
+
+@interface APSModernController : PSViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, readonly) UITableView *tableView;
 @end
 
 BluetoothDevice *APSCurrentDevice(void);

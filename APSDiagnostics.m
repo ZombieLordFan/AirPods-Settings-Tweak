@@ -9,7 +9,7 @@ static void APSFind(UIViewController *vc, Class cls, UIViewController **out) {
 }
 
 static void APSReport(void) {
-    NSMutableString *r = [NSMutableString stringWithFormat:@"AirPodsSettings 0.7.1 loaded\niOS %@\nHooks installed: %d\n",
+    NSMutableString *r = [NSMutableString stringWithFormat:@"AirPodsSettings 0.8.0 loaded\niOS %@\nHooks installed: %d\n",
                           UIDevice.currentDevice.systemVersion, APSHooked];
     UIViewController *top = nil, *list = nil;
     Class cls = NSClassFromString(@"PSUIPrefsListController");

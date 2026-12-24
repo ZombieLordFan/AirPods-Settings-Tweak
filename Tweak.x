@@ -102,8 +102,8 @@ static UIImage *APSIcon(void) {
             return;
         }
         // 1 = PSLinkCell
-        mine = [NSClassFromString(@"PSSpecifier") preferenceSpecifierNamed:name target:self set:NULL get:NULL detail:APSDetailController.class cell:1 edit:Nil];
-        if (APSUseApplePage(mine, d)) {
+        mine = [NSClassFromString(@"PSSpecifier") preferenceSpecifierNamed:name target:self set:NULL get:NULL detail:(APSFlag(@"modernPage", NO) ? APSModernController.class : APSDetailController.class) cell:1 edit:Nil];
+        if (!APSFlag(@"modernPage", NO) && APSUseApplePage(mine, d)) {
             mine = [NSClassFromString(@"PSSpecifier") preferenceSpecifierNamed:name target:self set:NULL get:NULL
                                                                         detail:NSClassFromString(@"BTSDeviceConfigController") cell:1 edit:Nil];
             APSUseApplePage(mine, d);

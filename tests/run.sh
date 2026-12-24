@@ -8,7 +8,7 @@ if [ "$(uname)" = Darwin ]; then
   "$THEOS/vendor/logos/bin/logos.pl" -c generator=internal Tweak.x > build/Tweak.m
   xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator -fobjc-arc \
     -I. -Ibuild -include objc/runtime.h -include objc/message.h tests/harness.m \
-    -framework UIKit -framework Foundation -framework CoreGraphics -o build/harness
+    -framework UIKit -framework Foundation -framework CoreGraphics -framework MediaPlayer -framework AVFoundation -o build/harness
   ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print([d["udid"] for v in json.load(sys.stdin)["devices"].values() for d in v if d["name"].startswith("iPhone")][-1])')
   xcrun simctl boot "$ID" || true
   xcrun simctl bootstatus "$ID" -b
