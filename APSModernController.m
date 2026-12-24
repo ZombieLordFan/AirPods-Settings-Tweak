@@ -1,6 +1,51 @@
 #import "APS.h"
+#import <dlfcn.h>
 #import <MediaPlayer/MediaPlayer.h>
 #import <AVFoundation/AVFoundation.h>
+
+@interface NSObject (APSPrivate)
++ (id)preferenceSpecifierNamed:(NSString *)n target:(id)t set:(SEL)s get:(SEL)g detail:(Class)d cell:(long long)c edit:(Class)e;
++ (id)deviceWithDevice:(id)device;
+- (void)refreshCellContentsWithSpecifier:(id)specifier;
+- (void)setRootController:(id)c;
+- (void)setParentController:(id)c;
+- (id)rootController;
+@end
+
+// Left/Right/Case percentages by name (verified in the 0.9.0 report on iOS 15.6).
+static NSDictionary *APSBatteryParts(NSString *deviceName) {
+    CFTypeRef (*copy)(int) = dlsym(RTLD_DEFAULT, "IOPSCopyPowerSourcesByType");
+    CFArrayRef (*list)(CFTypeRef) = dlsym(RTLD_DEFAULT, "IOPSCopyPowerSourcesList");
+    CFDictionaryRef (*describe)(CFTypeRef, CFTypeRef) = dlsym(RTLD_DEFAULT, "IOPSGetPowerSourceDescription");
+    if (!copy || !list || !describe) return @{};
+    CFTypeRef blob = copy(4);
+    if (!blob) return @{};
+    NSMutableDictionary *parts = [NSMutableDictionary new];
+    for (id source in (NSArray *)CFBridgingRelease(list(blob))) {
+        NSDictionary *d = (__bridge NSDictionary *)describe(blob, (__bridge CFTypeRef)source);
+        NSString *part = d[@"Part Identifier"], *name = d[@"Name"];
+        if (part && d[@"Current Capacity"] && ([part isEqualToString:@"Case"] || [name isEqualToString:deviceName]))
+            parts[part] = d[@"Current Capacity"];
+    }
+    CFRelease(blob);
+    return parts;
+}
+
+// The mirror of Settings' own tap sequence for Apple's AirPods page.
+static id APSAppleDevice(BluetoothDevice *d) {
+    [[NSBundle bundleWithPath:@"/System/Library/PreferenceBundles/BluetoothSettings.bundle"] load];
+    Class w = NSClassFromString(@"BTSDeviceClassic");
+    return (d && [w respondsToSelector:@selector(deviceWithDevice:)]) ? [w deviceWithDevice:d] : nil;
+}
+
+static id APSSpecifierFor(BluetoothDevice *d, Class detail) {
+    id device = APSAppleDevice(d);
+    Class ps = NSClassFromString(@"PSSpecifier");
+    if (!device || !ps) return nil;
+    id s = [ps preferenceSpecifierNamed:d.name target:nil set:NULL get:NULL detail:detail cell:1 edit:Nil];
+    [s setValue:@{@"bt-device": device, @"listening-mode": @(d.listeningMode)} forKey:@"userInfo"];
+    return s;
+}
 
 // Thick translucent volume pill: neutral fill, speaker inside, relative drag.
 @interface APSVolumeBar : UIControl
@@ -57,6 +102,8 @@
     MPVolumeView *_system; // its hidden slider sets and tracks the system volume
     APSVolumeBar *_bar;
     NSTimer *_timer;
+    NSDictionary *_battery;
+    int _ticks;
 }
 
 - (void)setSpecifier:(id)specifier {
@@ -136,10 +183,17 @@
 - (void)syncVolume {
     UISlider *s = [self systemSlider];
     if (s && !_bar.isTracking) _bar.value = s.value;
+    if (++_ticks % 20) return; // battery every 5 s
+    NSDictionary *now = APSBatteryParts([self device].name);
+    if (![now isEqual:_battery]) {
+        _battery = now;
+        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:2] withRowAnimation:UITableViewRowAnimationNone];
+    }
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    _battery = APSBatteryParts([self device].name);
     [self.tableView reloadData];
     [_timer invalidate];
     __weak typeof(self) weakSelf = self;
@@ -152,13 +206,26 @@
     _timer = nil;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 3; }
-- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return 1; }
+// Apple's AirPods page asks its parent for this.
+- (id)currentSpecifier { return nil; }
+
+- (NSArray *)links {
+    return @[@[@"Audio & Controls", @"speaker.wave.3.fill", @""],
+             @[@"Test acoustic seal", @"waveform", @""],
+             @[@"Accessibility", @"figure.wave", @"prefs:root=ACCESSIBILITY"],
+             @[@"Privacy", @"hand.raised.fill", @"prefs:root=Privacy"],
+             @[@"Find My", @"location.circle.fill", @"findmy://"]];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 4; }
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
+    return s == 2 ? 3 : (s == 3 ? [self links].count : 1);
+}
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
-    return s == 0 ? @"Listening Mode" : (s == 1 ? @"Volume" : nil);
+    return s == 0 ? @"Listening Mode" : (s == 1 ? @"Volume" : (s == 2 ? @"Battery" : nil));
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
-    return s == 0 ? @"Turn on Noise Control in AirPodsSettings to switch modes. Adaptive is not available on this iOS." : nil;
+    return s == 3 ? @"Audio & Controls and the seal test open Apple's AirPods page." : nil;
 }
 
 - (UIView *)modeButtons {
@@ -202,11 +269,35 @@
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     if (ip.section == 2) {
-        cell.textLabel.text = @"Find My";
-        cell.imageView.image = [UIImage systemImageNamed:@"location.circle.fill"];
-        cell.imageView.tintColor = UIColor.systemGreenColor;
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        NSString *part = @[@"Left", @"Right", @"Case"][ip.row];
+        NSNumber *level = _battery[part];
+        cell.textLabel.text = ip.row == 2 ? @"Charging Case" : [part stringByAppendingString:@" AirPod"];
+        cell.imageView.image = [UIImage systemImageNamed:ip.row == 2 ? @"battery.100" : @"airpodspro"];
+        cell.imageView.tintColor = UIColor.labelColor;
+        cell.detailTextLabel.text = level ? [NSString stringWithFormat:@"%@%%", level] : @"Unavailable";
+        return cell;
+    }
+    if (ip.section == 3) {
+        NSArray *link = [self links][ip.row];
+        cell.textLabel.text = link[0];
+        cell.imageView.image = [UIImage systemImageNamed:link[1]];
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return cell;
+    }
+    if (ip.section == 0) {
+        // Apple's own control, with our buttons as the fallback.
+        Class apple;
+        id spec = APSSpecifierFor([self device], Nil);
+        apple = NSClassFromString(@"BTAccessoryListeningModeControl");
+        if (spec && apple) {
+            UITableViewCell *c = [[apple alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            if ([c respondsToSelector:@selector(refreshCellContentsWithSpecifier:)]) {
+                [c refreshCellContentsWithSpecifier:spec];
+                return c;
+            }
+        }
     }
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     UIView *content;
@@ -231,10 +322,28 @@
     return cell;
 }
 
+- (CGFloat)tableView:(UITableView *)t heightForRowAtIndexPath:(NSIndexPath *)ip {
+    return ip.section == 0 ? 110 : UITableViewAutomaticDimension;
+}
+
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [t deselectRowAtIndexPath:ip animated:YES];
-    if (ip.section == 2)
-        [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"findmy://"] options:@{} completionHandler:nil];
+    if (ip.section != 3) return;
+    NSString *url = [self links][ip.row][2];
+    if (url.length) {
+        [UIApplication.sharedApplication openURL:[NSURL URLWithString:url] options:@{} completionHandler:nil];
+        return;
+    }
+    BluetoothDevice *d = [self device];
+    APSAppleDevice(d); // loads Apple's bundle
+    Class page = NSClassFromString(@"BTSDeviceConfigController");
+    id spec = APSSpecifierFor(d, page);
+    if (!page || !spec) return;
+    PSViewController *vc = [page new];
+    [(id)vc setRootController:[(id)self rootController]];
+    [(id)vc setParentController:self];
+    [vc setSpecifier:spec];
+    [self.navigationController pushViewController:vc animated:YES];
 }
 
 - (void)modeTapped:(UIButton *)b {
